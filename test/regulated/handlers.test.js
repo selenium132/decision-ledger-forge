@@ -77,3 +77,17 @@ test('trail still verifies when the store returns object keys in a different ord
   st.tamper((s) => { s.trail[0].detail.riskClass = 'low'; return s; });
   assert.match(toRegulatedText(await h.report('CC-001')), /TRAIL BROKEN at entry 1/);
 });
+
+test('issue panel: a change is pending until the second approval, then in force', async () => {
+  const { h } = mk();
+  await h.propose(input, 'ana');
+  let r = await h.issueChanges('QA-1');
+  assert.deepEqual([r.effective.length, r.pending.length, r.pending[0].have, r.pending[0].need], [0, 1, 0, 2]);
+  await h.approve('CC-001', 'raj');
+  r = await h.issueChanges('QA-1');
+  assert.deepEqual([r.effective.length, r.pending[0].have], [0, 1]);
+  await h.approve('CC-001', 'mei');
+  r = await h.issueChanges('QA-1');
+  assert.deepEqual([r.effective.length, r.pending.length, r.effective[0].have], [1, 0, 2]);
+  assert.equal('proposer' in r.effective[0], false); // no account ids sent to the panel
+});

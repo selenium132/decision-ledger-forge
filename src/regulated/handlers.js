@@ -30,6 +30,17 @@ export function makeRegulatedHandlers(store, fetchIssue, clock = () => new Date(
       const state = await store.loadState();
       return { ok: true, issue: { key: issueKey, summary: issue.summary }, impact: impactCheck(state, `${issue.summary}\n${issue.description || ''}`, issue.labels || []) };
     },
+    // Issue panel: changes that touch this issue, split into in force and waiting for approval, with counts.
+    async issueChanges(issueKey) {
+      const r = await this.impact(issueKey);
+      if (!r.ok) return r;
+      const row = (h) => {
+        const d = h.decision;
+        return { id: d.id, title: d.title, riskClass: d.riskClass, regulationRef: d.regulationRef,
+          have: (d.approvals || []).length, need: REQUIRED_APPROVALS[d.riskClass] || 1 };
+      };
+      return { ok: true, effective: r.impact.effective.map(row), pending: r.impact.pending.map(row) };
+    },
     async report(id) {
       const rep = auditReport(await store.loadState(), id);
       return rep ? { ok: true, report: rep } : { ok: false, errors: [`unknown decision ${id}`] };

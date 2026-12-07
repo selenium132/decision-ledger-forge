@@ -74,5 +74,6 @@ export const ui = makeResolver({
   propose: ({ payload, context }) => rg.propose(payload, context.accountId),
   approve: ({ payload, context }) => rg.approve(payload.id, context.accountId, payload.comment),
   changes: ({ context }) => rg.changes(context.accountId),
+  issueChanges: ({ context }) => rg.issueChanges(context.extension.issue.key),
   report: ({ payload }) => rg.report(payload.id),
 });

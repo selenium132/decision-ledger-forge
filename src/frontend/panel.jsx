@@ -33,6 +33,29 @@ function DecisionRow({ hit }) {
   );
 }
 
+// Regulated changes that touch this issue: in force only after enough people other than the proposer approve.
+function ChangeControl({ cc }) {
+  if (!cc || !cc.ok || (!cc.effective.length && !cc.pending.length)) return null;
+  const row = (c, inForce) => (
+    <Box key={c.id} padding="space.100">
+      <Stack space="space.050">
+        <Inline space="space.100" alignBlock="center">
+          <Lozenge appearance={inForce ? 'success' : 'moved'}>{inForce ? 'in force' : 'pending approval'}</Lozenge>
+          <Text weight="bold">{c.title}</Text>
+        </Inline>
+        <Text size="small">{c.id} · {c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need}</Text>
+      </Stack>
+    </Box>
+  );
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Change control</Heading>
+      {cc.effective.map((c) => row(c, true))}
+      {cc.pending.map((c) => row(c, false))}
+    </Stack>
+  );
+}
+
 function RecordForm({ onDone }) {
   const { handleSubmit, register, getFieldId } = useForm();
   const [errors, setErrors] = useState(null);
@@ -68,7 +91,10 @@ function Panel() {
   const [warnings, setWarnings] = useState([]);
   const load = async () => {
     setState({ loading: true });
-    try { setState({ loading: false, res: await invoke('check') }); }
+    try {
+      const [res, cc] = await Promise.all([invoke('check'), invoke('issueChanges').catch(() => null)]);
+      setState({ loading: false, res, cc });
+    }
     catch (e) { setState({ loading: false, res: { ok: false, errors: [String(e.message || e)] } }); }
   };
   useEffect(() => { load(); }, []);
@@ -88,6 +114,7 @@ function Panel() {
       ) : (
         <SectionMessage appearance="information"><Text>No recorded decision applies to this issue.</Text></SectionMessage>
       )}
+      <ChangeControl cc={state.cc} />
       {adding
         ? <RecordForm onDone={(w) => { setWarnings(w); setAdding(false); load(); }} />
         : <Button onClick={() => setAdding(true)}>Record a decision</Button>}

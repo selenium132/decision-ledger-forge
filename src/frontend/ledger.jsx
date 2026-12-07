@@ -34,8 +34,8 @@ function Row({ d }) {
 
 const CHANGE_APPEARANCE = { proposed: 'inprogress', active: 'success', superseded: 'moved' };
 
-// One change. Approve is offered only when the server says this viewer may approve (not the proposer, not twice);
-// the server checks again on approve, with the approver taken from the Forge context, never from the page.
+// One change. Approve is hidden once this viewer has approved. The proposer still sees it, and the server refuses it;
+// the server checks every approve, with the approver taken from the Forge context, never from the page.
 function ChangeRow({ c, onDone }) {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -59,7 +59,7 @@ function ChangeRow({ c, onDone }) {
           <Text weight="bold">{c.title}</Text>
         </Inline>
         <Text size="small">{c.id} · {c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need} · {c.mine ? 'proposed by you' : 'proposed by another user'}{c.approvedByYou ? ' · you approved' : ''}</Text>
-        {c.status === 'proposed' ? (
+        {c.status === 'proposed' && !c.approvedByYou ? (
           <Inline space="space.100" alignBlock="center">
             <Textfield name={`comment-${c.id}`} placeholder="Comment (optional)" onChange={(e) => setComment(e.target.value)} />
             <Button appearance="primary" isDisabled={busy} onClick={run}>{busy ? 'Approving' : 'Approve'}</Button>
