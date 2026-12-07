@@ -1,7 +1,8 @@
 // Handlers for regulated change control. Same functions serve the Rovo agent, rovo:mcp tools and the UI.
 // The actor always comes from the platform identity, never from caller input, so "approve as someone else" is not possible.
 // Approval itself is offered only on the Jira page (a person presses Approve); see manifest.yml (12/7 security review).
-import { propose, approve, impactCheck, auditReport, verifyTrail } from './audit.js';
+import { propose, approve, impactCheck, auditReport, verifyTrail, appendEntry } from './audit.js';
+import { findRelevant } from '../core/ledger.js';
 import { REQUIRED_APPROVALS } from './glossary.js';
 import { mutateVersioned } from '../core/mutate.js';
 import { UNTRUSTED_NOTE, q, safeText } from '../core/safe.js';
@@ -73,6 +74,44 @@ export function makeRegulatedHandlers(store, fetchIssue, clock = () => new Date(
       const nm = await nameList(rep.approvals.map((a) => a.by));
       return { ok: true, report: { ...rep, approvals: rep.approvals.map((a) => ({ ...a, by: nm(a.by) })), events: rep.events.map((x) => ({ action: x.action })) } };
     },
+    // Preflight (12/7): an agent states what it is about to do on an issue. The plan and the issue are checked
+    // against active decisions, replaced decisions and changes waiting for approval. The verdict is "clear" or
+    // "ask a person", and a receipt (who, which issue, verdict, which decisions) is appended to the hash chain.
+    async preflight(issueKey, plan, actor, via = 'agent') {
+      const e = need(actor); if (e) return e;
+      const planText = String(plan || '').trim();
+      if (planText.length < 5) return { ok: false, errors: ['plannedAction is required'] };
+      const issue = await fetchIssue(issueKey);
+      if (!issue) return { ok: false, errors: [`issue ${issueKey} not found or not visible to you`] };
+      const text = `${planText}\n${issue.summary}\n${issue.description || ''}`;
+      const ledger = store.loadAll ? await visibleTo(await store.loadAll(), canReadPage) : [];
+      const state0 = await store.loadState();
+      const opts = { relative: 0, limit: Infinity };
+      const active = findRelevant(ledger, planText, [], opts).map((h) => h.decision);
+      const replaced = findRelevant(ledger.filter((d) => d.status === 'superseded').map((d) => ({ ...d, status: 'active' })), text, [], opts)
+        .map((h) => ({ ...h.decision, status: 'superseded' }));
+      const pending = impactCheck(state0, planText).pending.map((h) => h.decision);
+      const byId = new Map([...ledger, ...state0.decisions].map((d) => [d.id, d]));
+      const reasons = [
+        ...replaced.map((d) => { const by = byId.get(d.supersededBy); return { kind: 'replaced', id: d.id, title: d.title, by: by ? { id: by.id, title: by.title } : null }; }),
+        ...pending.map((d) => ({ kind: 'pending', id: d.id, title: d.title })),
+        ...active.map((d) => ({ kind: 'active', id: d.id, title: d.title })),
+      ];
+      const verdict = replaced.length || pending.length ? 'ask a person' : 'clear';
+      const at = clock();
+      const r = await mutate((s) => ({ ok: true, state: { ...s, trail: appendEntry(s.trail, { action: 'preflight', decisionId: issueKey, actor, at,
+        detail: { via, verdict, plan: planText.slice(0, 200), decisions: reasons.map((x) => x.id) } }) } }));
+      if (!r.ok) return r;
+      const entry = r.state.trail.at(-1);
+      return { ok: true, issue: { key: issueKey }, verdict, reasons, receipt: { seq: entry.seq, hash: entry.hash.slice(0, 12), at } };
+    },
+    // Receipts of agent preflight checks on one issue, newest first, for the issue panel (names, not account ids).
+    async receipts(issueKey, limit = 3) {
+      const state = await store.loadState();
+      const rows = state.trail.filter((x) => x.action === 'preflight' && x.decisionId === issueKey).slice(-limit).reverse();
+      const nm = await nameList(rows.map((x) => x.actor));
+      return { ok: true, receipts: rows.map((x) => ({ seq: x.seq, hash: x.hash.slice(0, 12), at: x.at, by: nm(x.actor), via: x.detail.via, verdict: x.detail.verdict, decisions: x.detail.decisions || [] })) };
+    },
     // Recompute the whole hash chain now, for the Verify button on the Jira page.
     async verify() {
       const state = await store.loadState();
@@ -136,6 +175,13 @@ export function toRegulatedText(res) {
     const line = (h) => `- id=${safeText(h.decision.id, 30)} ${q('title', h.decision.title, 200)} ${q('reference', h.decision.regulationRef, 120)}`;
     const { effective, pending } = res.impact;
     return `${UNTRUSTED_NOTE}\nChange impact for ${safeText(res.issue.key, 30)}:\nIn force:\n${effective.map(line).join('\n') || '- none'}\nPending approval (not yet in force):\n${pending.map(line).join('\n') || '- none'}`;
+  }
+  if (res.verdict) {
+    const line = (x) => x.kind === 'replaced'
+      ? `- follows replaced decision \`${safeText(x.id, 60)}\` ${q('title', x.title, 200)}${x.by ? `, replaced by \`${safeText(x.by.id, 60)}\` ${q('title', x.by.title, 200)}` : ''}`
+      : x.kind === 'pending' ? `- touches change \`${safeText(x.id, 60)}\` ${q('title', x.title, 200)} that is waiting for approval`
+      : `- applies: decision \`${safeText(x.id, 60)}\` ${q('title', x.title, 200)}`;
+    return `${UNTRUSTED_NOTE}\nPreflight for ${safeText(res.issue.key, 30)}: ${res.verdict === 'clear' ? 'CLEAR' : 'ASK A PERSON before acting'}\n${res.reasons.map(line).join('\n') || '- no recorded decision touches this plan'}\nReceipt #${res.receipt.seq} (${safeText(res.receipt.hash, 12)}) written to the audit trail.`;
   }
   const d = res.decision;
   return `${safeText(d.id, 30)} is ${safeText(label(d.status), 30)}; approvals ${d.approvals.length}/${REQUIRED_APPROVALS[d.riskClass] || 1}${d.replaces ? `; replaces ${safeText(d.replaces, 80)} once in force` : ''}`;

@@ -8,6 +8,7 @@ In a regulated team, such as a medical device maker, a process change needs a re
 
 - **Decisions panel** on a Jira issue: the decisions that apply to the issue, with reason, date, source link and the words it matched on.
 - **Drift**: when an issue still matches a decision that has been replaced, the panel and the agent's check say so and name what replaced it, so work planned against the old rule is caught.
+- **Agent preflight check**: before a Rovo agent or MCP client acts on an issue, it states the planned action. The app checks it against active decisions, replaced decisions and changes waiting for approval, answers clear or ask a person, and writes a receipt (who, which issue, verdict, which decisions) to the hash-chained audit trail. The issue panel lists the receipts.
 - **Decision Ledger page** in Jira: all decisions with All, Active, Superseded and Revoked filters.
 - **Confluence import**: reads the decision lists on a Confluence page. Items marked Decided are added with a link back to the page; undecided items are left out. Importing the same page again adds nothing.
 - **Change control**: a change is proposed with a reason, a risk class and a reference (clause, SOP or control id). It becomes effective only after approval by people other than the proposer: one approval for low and medium risk, two for high. Approval is a button in the Change control section of the Decision Ledger page; the approver is the signed-in Atlassian account, shown by display name. A change can name the decision it replaces (`replaces`); once the change is in force, that decision is marked superseded and links to the change.
@@ -34,7 +35,7 @@ Rovo is needed for the agent and MCP parts. A Forge demo site (`forge site provi
 
 ```
 npm install
-npm test                       # 80 unit tests, no network
+npm test                       # 82 unit tests, no network
 node scripts/tamper_demo.mjs   # builds a trail, edits a copy, verification names entry 2
 ```
 

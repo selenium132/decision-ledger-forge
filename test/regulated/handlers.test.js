@@ -147,3 +147,25 @@ test('a change row does not reveal the id or title of a replaced decision the vi
   assert.deepEqual([row.replaces, row.replacesTitle], [null, null]);
   assert.equal(JSON.stringify(row).includes('CF-77'), false);
 });
+
+test('preflight: a plan that follows a replaced decision gets "ask a person" and a receipt in the hash chain', async () => {
+  const st = memStore({ ledger: [{ ...oldDecision, status: 'superseded', supersededBy: 'CC-001' }], state: { decisions: [{ id: 'CC-001', title: 'Allow a 22 minute cycle', status: 'active', approvals: [], riskClass: 'high' }], trail: [] } });
+  const h = makeRegulatedHandlers(st, async () => ({ summary: 'Print the run sheet', description: '', labels: [] }), clock, { names: async (ids) => new Map(ids.map((i) => [i, 'Agent user'])), canReadPage: async () => true });
+  const r = await h.preflight('QAX-4', 'Set the sterilization cycle to 30 minutes on the run sheet', 'ana');
+  assert.equal(r.verdict, 'ask a person');
+  assert.deepEqual(r.reasons.map((x) => [x.kind, x.id, x.by && x.by.id]), [['replaced', 'D-keep30', 'CC-001']]);
+  const t = toRegulatedText(r);
+  assert.match(t, /ASK A PERSON/); assert.match(t, /Receipt #1 /);
+  const trail = st.rawState().trail;
+  assert.equal(trail.at(-1).action, 'preflight');
+  assert.deepEqual((await h.verify()).trail, { ok: true, entries: 1 });
+  const rec = (await h.receipts('QAX-4')).receipts[0];
+  assert.deepEqual([rec.verdict, rec.by, rec.seq], ['ask a person', 'Agent user', 1]);
+});
+
+test('preflight: an unrelated plan is clear, and a missing identity or plan is refused', async () => {
+  const { h } = mkFull();
+  assert.equal((await h.preflight('QAX-9', 'Update the onboarding checklist wording', 'ana')).verdict, 'clear');
+  assert.equal((await h.preflight('QAX-9', 'Update the onboarding checklist wording', null)).ok, false);
+  assert.equal((await h.preflight('QAX-9', '', 'ana')).ok, false);
+});

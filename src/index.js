@@ -90,6 +90,7 @@ export const proposeChange = async (p, ctx) => toRegulatedText(await rg.propose(
 // No approve action for Rovo or MCP (12/7 security review): approval is a button on the Jira page, pressed by a person.
 export const impactCheck = async (p) => toRegulatedText(await rg.impact(p.issueKey || p.context?.jira?.issueKey));
 export const auditReportAction = async (p) => toRegulatedText(await rg.report(p.id));
+export const preflightAction = async (p, ctx) => toRegulatedText(await rg.preflight(p.issueKey || p.context?.jira?.issueKey, p.plannedAction, actorOf(ctx), 'agent'));
 
 // --- UI resolver --------------------------------------------------------------
 export const ui = makeResolver({
@@ -104,6 +105,7 @@ export const ui = makeResolver({
   changes: ({ context }) => rg.changes(context.accountId),
   issueChanges: ({ context }) => rg.issueChanges(context.extension.issue.key, context.accountId),
   verify: () => rg.verify(),
+  receipts: ({ context }) => rg.receipts(context.extension.issue.key),
   config: () => ({ tamperTest: tamperOn() }),
   testTamper: () => testTamper(),
   report: ({ payload }) => rg.report(payload.id),

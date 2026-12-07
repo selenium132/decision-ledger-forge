@@ -47,6 +47,22 @@ function Drift({ drift }) {
   );
 }
 
+// Agent preflight receipts: each check an agent ran before acting on this issue, as written to the hash chain.
+function Receipts({ rc }) {
+  if (!rc || !rc.ok || !rc.receipts.length) return null;
+  return (
+    <Stack space="space.050">
+      <Heading size="small">Agent preflight checks</Heading>
+      {rc.receipts.map((x) => (
+        <Inline key={x.seq} space="space.100" alignBlock="center">
+          <Lozenge appearance={x.verdict === 'clear' ? 'success' : 'moved'}>{x.verdict}</Lozenge>
+          <Text size="small">{x.at.slice(0, 16).replace('T', ' ')} UTC · asked by {x.by} via the Rovo agent · receipt #{x.seq} ({x.hash})</Text>
+        </Inline>
+      ))}
+    </Stack>
+  );
+}
+
 // Regulated changes that touch this issue: in force only after enough people other than the proposer approve.
 function ChangeControl({ cc }) {
   if (!cc || !cc.ok || (!cc.effective.length && !cc.pending.length)) return null;
@@ -107,8 +123,8 @@ function Panel() {
   const load = async () => {
     setState({ loading: true });
     try {
-      const [res, cc] = await Promise.all([invoke('check'), invoke('issueChanges').catch(() => null)]);
-      setState({ loading: false, res, cc });
+      const [res, cc, rc] = await Promise.all([invoke('check'), invoke('issueChanges').catch(() => null), invoke('receipts').catch(() => null)]);
+      setState({ loading: false, res, cc, rc });
     }
     catch (e) { setState({ loading: false, res: { ok: false, errors: [String(e.message || e)] } }); }
   };
@@ -131,6 +147,7 @@ function Panel() {
       )}
       <Drift drift={res.ok ? res.drift : null} />
       <ChangeControl cc={state.cc} />
+      <Receipts rc={state.rc} />
       {adding
         ? <RecordForm onDone={(w) => { setWarnings(w); setAdding(false); load(); }} />
         : <Button onClick={() => setAdding(true)}>Record a decision</Button>}

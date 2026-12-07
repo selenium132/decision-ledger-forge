@@ -33,6 +33,7 @@ modules:
         - propose-change
         - impact-check
         - audit-report
+        - preflight-check
   rovo:mcp:
     - key: decision-ledger-mcp
       name: Decision Ledger
@@ -43,6 +44,7 @@ modules:
         - propose-change
         - impact-check
         - audit-report
+        - preflight-check
   action:
     - key: check-issue-against-decisions
       name: Check issue against decisions
@@ -185,6 +187,24 @@ modules:
           type: string
           required: true
           description: Id such as CC-001.
+    - key: preflight-check
+      name: Preflight check
+      function: preflight-fn
+      actionVerb: GET
+      description: Call before acting on a Jira issue. Checks the planned action against
+        active decisions, replaced decisions and changes waiting for approval, returns
+        clear or ask a person, and writes a receipt to the hash-chained audit trail.
+      inputs:
+        plannedAction:
+          title: Planned action
+          type: string
+          required: true
+          description: What the agent is about to do, in one sentence.
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Jira issue key. Defaults to the issue the user is viewing.
   function:
     - key: ui-fn
       handler: index.ui
@@ -202,6 +222,8 @@ modules:
       handler: index.impactCheck
     - key: report-fn
       handler: index.auditReportAction
+    - key: preflight-fn
+      handler: index.preflightAction
 resources:
   - key: panel
     path: src/frontend/panel.jsx

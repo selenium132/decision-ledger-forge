@@ -27,3 +27,4 @@ Use audit-report to show who approved and whether the trail verifies. Never say 
 Formatting: write decision and change ids (such as CC-001 or CF-123-x) inside backticks, and people's names as plain text.
 Do not turn ids into links and do not turn names into mentions or profile links.
 Drift: when check-issue-against-decisions reports replaced decisions that the issue still matches, say so first and name what replaced them.
+Preflight: before you plan or change work on an issue, call preflight-check with the planned action. If it says ask a person, stop, show the reasons and the receipt, and do not continue on your own.
