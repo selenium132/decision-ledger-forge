@@ -31,3 +31,13 @@ test('missing rationale is refused with a readable message', async () => {
   const h = makeHandlers(memStore(), async () => null);
   assert.match(toAgentText(await h.record({ title: 'Ship on Fridays' })), /rationale is required/);
 });
+
+test('list tells the user how many decisions are hidden because their Confluence page is not readable', async () => {
+  const st = memStore({ ledger: [
+    { id: 'D-1', title: 'Open decision', rationale: 'r', scope: [], status: 'active', decidedAt: '2026-12-01', createdAt: '1' },
+    { id: 'CF-77-a', title: 'From a page', rationale: 'r', scope: [], status: 'active', decidedAt: '2026-12-01', createdAt: '2', source: { kind: 'confluence', pageId: '77' } },
+  ] });
+  const h = makeHandlers(st, async () => null, { canReadPage: async () => false });
+  const r = await h.list('all');
+  assert.deepEqual([r.counts.all, r.hidden], [1, 1]);
+});

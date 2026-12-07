@@ -60,7 +60,7 @@ function ChangeRow({ c, onDone }) {
           <Text weight="bold">{c.title}</Text>
         </Inline>
         <Text size="small">{c.id} · {c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need} · proposed by {c.mine ? 'you' : c.proposedBy}{c.approvedBy && c.approvedBy.length ? ` · approved by ${c.approvedBy.join(', ')}` : ''}</Text>
-        {c.replaces ? <Text size="small">Replaces {c.replaces}{c.replacesTitle ? `: ${c.replacesTitle}` : ''}</Text> : null}
+        {c.replaces ? <Text size="small">Replaces {c.replaces}{c.replacesTitle ? `: ${c.replacesTitle}` : ' (from a Confluence page you cannot open)'}</Text> : null}
         {c.status === 'proposed' && !c.approvedByYou ? (
           <Inline space="space.100" alignBlock="center">
             <Textfield name={`comment-${c.id}`} placeholder="Comment (optional)" onChange={(e) => setComment(e.target.value)} />
@@ -176,6 +176,7 @@ function LedgerPage() {
       </Inline>
       {state.loading && !res ? <Spinner label="Loading decisions" /> : null}
       {res && !res.ok ? <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage> : null}
+      {res && res.ok && res.hidden ? <SectionMessage appearance="information"><Text>{res.hidden} decision(s) hidden: they come from Confluence pages you cannot open.</Text></SectionMessage> : null}
       {res && res.ok && !res.decisions.length ? <SectionMessage appearance="information"><Text>No decisions with this status.</Text></SectionMessage> : null}
       {res && res.ok ? res.decisions.map((d) => <Row key={d.id} d={d} />) : null}
       <ChangeControl />

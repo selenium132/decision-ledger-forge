@@ -111,3 +111,11 @@ test('body without ADF is handled', () => {
   assert.equal(bodyToAdf({ id: '1' }), null);
   assert.deepEqual(extractDecisionItems(null), []);
 });
+
+test('imported reason is the paragraph text itself, and the owner is the Confluence space', () => {
+  const page = pageInfo({ id: '9', title: 'Notes', spaceName: 'Device Quality', _links: { base: 'https://x.atlassian.net/wiki', webui: '/spaces/DQ/pages/9' } });
+  assert.equal(page.owner, 'Device Quality (Confluence)');
+  const r = toLedgerDecisions([{ state: 'DECIDED', localId: 'a', text: 'Keep the cycle at 30 minutes', lead: 'Two seal samples leaked.' }], page);
+  assert.equal(r.decisions[0].rationale, 'Two seal samples leaked.');
+  assert.equal(r.decisions[0].owner, 'Device Quality (Confluence)');
+});

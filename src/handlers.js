@@ -51,12 +51,14 @@ export function makeHandlers(store, fetchIssue, { canReadPage } = {}) {
 
     // All-decisions page: optional status filter, counts for every status, newest first.
     async list(status = 'all') {
-      const all = await loadVisible();
+      const raw = await store.loadAll();
+      const all = await visibleTo(raw, canReadPage);
+      const hidden = raw.length - all.length; // decisions from Confluence pages this user cannot open
       const counts = { all: all.length };
       for (const st of STATUSES) counts[st] = all.filter((d) => d.status === st).length;
       const rows = (status === 'all' ? all : all.filter((d) => d.status === status))
         .slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-      return { ok: true, status, counts, decisions: rows };
+      return { ok: true, status, counts, decisions: rows, hidden };
     },
 
     async supersede(oldId, newIdArg) {

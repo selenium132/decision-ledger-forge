@@ -32,7 +32,12 @@ function adfToText(node) {
 async function fetchConfluencePage(id) {
   const res = await asUser().requestConfluence(route`/wiki/api/v2/pages/${id}?body-format=atlas_doc_format`);
   if (!res.ok) return null;
-  return res.json();
+  const page = await res.json();
+  try {
+    const sp = await asUser().requestConfluence(route`/wiki/api/v2/spaces/${page.spaceId}`);
+    if (sp.ok) page.spaceName = (await sp.json()).name;
+  } catch { /* owner stays empty */ }
+  return page;
 }
 
 // Can the caller read this Confluence page? Decisions imported from a page are shown only to people who can
