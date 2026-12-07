@@ -43,3 +43,21 @@ test('list does not reveal how many decisions are hidden by Confluence page perm
   assert.equal('hidden' in r, false);
   assert.equal(JSON.stringify(r).includes('CF-77'), false);
 });
+
+test('drift: an issue that still matches a replaced decision is flagged with what replaced it', async () => {
+  const keep = { id: 'CF-1-a', title: 'Keep the housing sterilization cycle at 30 minutes', rationale: 'seal leaked', scope: ['hous', 'steriliz', 'cycle', 'minute'], status: 'superseded', supersededBy: 'CC-001', decidedAt: '2026-12-01', createdAt: '1' };
+  const st = memStore({ ledger: [keep], state: { decisions: [{ id: 'CC-001', title: 'Allow a 22 minute cycle once the seal retest passes', status: 'active' }], trail: [] } });
+  const h = makeHandlers(st, async () => ({ summary: 'Print the housing sterilization run sheet with the 30 minute cycle', description: '', labels: [] }), { canReadPage: async () => true });
+  const r = await h.check('QAX-4');
+  assert.equal(r.hits.length, 0);
+  assert.equal(r.drift.length, 1);
+  assert.deepEqual([r.drift[0].decision.id, r.drift[0].replacedBy.id], ['CF-1-a', 'CC-001']);
+  assert.match(toAgentText(r), /Drift: .*\n- replaced decision id=CF-1-a .* replaced by id=CC-001/);
+});
+
+test('drift: replaced decisions from pages the caller cannot read are not reported', async () => {
+  const keep = { id: 'CF-1-a', title: 'Keep the housing sterilization cycle at 30 minutes', rationale: 'r', scope: ['hous', 'steriliz', 'cycle'], status: 'superseded', supersededBy: 'CC-001', decidedAt: '2026-12-01', createdAt: '1', source: { kind: 'confluence', pageId: '1' } };
+  const st = memStore({ ledger: [keep] });
+  const h = makeHandlers(st, async () => ({ summary: 'housing sterilization cycle run sheet', description: '', labels: [] }), { canReadPage: async () => false });
+  assert.equal((await h.check('QAX-4')).drift.length, 0);
+});

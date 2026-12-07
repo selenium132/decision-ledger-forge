@@ -26,3 +26,4 @@ Before work on an issue, call impact-check; effective decisions are binding, pen
 Use audit-report to show who approved and whether the trail verifies. Never say a trail is intact unless the report says so.
 Formatting: write decision and change ids (such as CC-001 or CF-123-x) inside backticks, and people's names as plain text.
 Do not turn ids into links and do not turn names into mentions or profile links.
+Drift: when check-issue-against-decisions reports replaced decisions that the issue still matches, say so first and name what replaced them.

@@ -40,8 +40,19 @@ export function makeHandlers(store, fetchIssue, { canReadPage } = {}) {
       const issue = await fetchIssue(issueKey);
       if (!issue) return { ok: false, errors: [`issue ${issueKey} not found or not visible to you`] };
       const all = await loadVisible();
-      const hits = findRelevant(all, `${issue.summary}\n${issue.description || ''}`, issue.labels || []);
-      return { ok: true, issue: { key: issueKey, summary: issue.summary }, hits };
+      const text = `${issue.summary}\n${issue.description || ''}`;
+      const hits = findRelevant(all, text, issue.labels || []);
+      // Drift (12/7): the issue still matches a decision that has been replaced. Reported with what replaced it,
+      // so work planned against the old rule is caught. Only decisions the caller can see are considered.
+      const replaced = all.filter((d) => d.status === 'superseded').map((d) => ({ ...d, status: 'active' }));
+      const state = store.loadState ? await store.loadState().catch(() => null) : null;
+      const byId = new Map([...all, ...((state && state.decisions) || [])].map((d) => [d.id, d]));
+      const drift = findRelevant(replaced, text, issue.labels || [], { relative: 0 }).map((hit) => {
+        const by = byId.get(hit.decision.supersededBy);
+        return { decision: { ...hit.decision, status: 'superseded' }, matched: hit.matched,
+          replacedBy: by ? { id: by.id, title: by.title, status: by.status } : null };
+      });
+      return { ok: true, issue: { key: issueKey, summary: issue.summary }, hits, drift };
     },
 
     async find(query, includeInactive = false) {
@@ -83,9 +94,11 @@ export function toAgentText(res) {
     const head = res.issue ? `Decisions that apply to ${safeText(res.issue.key, 30)} (issue summary="${safeText(res.issue.summary, 200)}"):\n` : '';
     const body = formatForAgent(res.hits);
     // keep the untrusted-data notice on the first line
-    if (!head || !res.hits.length) return head + body;
+    const drift = (res.drift || []).map((x) => `- replaced decision id=${safeText(x.decision.id, 60)} title="${safeText(x.decision.title, 200)}" replaced by ${x.replacedBy ? `id=${safeText(x.replacedBy.id, 60)} title="${safeText(x.replacedBy.title, 200)}"` : 'a newer decision'}`);
+    const driftText = drift.length ? `\nDrift: this issue still matches decisions that were replaced. Check it against what replaced them:\n${drift.join('\n')}` : '';
+    if (!head || !res.hits.length) return head + body + driftText;
     const [note, ...rest] = body.split('\n');
-    return `${note}\n${head}${rest.join('\n')}`;
+    return `${note}\n${head}${rest.join('\n')}${driftText}`;
   }
   return 'Done.';
 }

@@ -39,7 +39,7 @@ export function verifyTrail(trail) {
   let prev = GENESIS;
   for (const [i, e] of trail.entries()) {
     const body = canon({ seq: i + 1, action: e.action, decisionId: e.decisionId, actor: e.actor, at: e.at, detail: e.detail, prev });
-    if (e.prev !== prev || e.hash !== h(body)) return { ok: false, brokenAt: i + 1 };
+    if (e.prev !== prev || e.hash !== h(body)) return { ok: false, brokenAt: i + 1, entry: { action: String(e.action || ''), decisionId: String(e.decisionId || '') } };
     prev = e.hash;
   }
   return { ok: true, entries: trail.length };

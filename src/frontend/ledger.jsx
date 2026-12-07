@@ -24,7 +24,7 @@ function Row({ d }) {
           <Text weight="bold">{d.title}</Text>
         </Inline>
         <Text>Why: {d.rationale}</Text>
-        <Text size="small">{d.id} · decided {d.decidedAt}{d.owner ? ` by ${d.owner}` : ''}{d.supersededBy ? ` · replaced by ${d.supersededBy}` : ''}</Text>
+        <Text size="small">decided {d.decidedAt}{d.owner ? ` by ${d.owner}` : ''}{d.supersededBy ? ` · replaced by ${d.supersededBy}` : ''} · {d.id}</Text>
         <SourceLink url={d.sourceUrl} />
       </Stack>
     </Box>
@@ -59,7 +59,7 @@ function ChangeRow({ c, onDone }) {
           <Lozenge appearance={CHANGE_APPEARANCE[c.status] || 'default'}>{c.statusLabel || LABEL[c.status] || c.status}</Lozenge>
           <Text weight="bold">{c.title}</Text>
         </Inline>
-        <Text size="small">{c.id} · {c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need} · proposed by {c.mine ? 'you' : c.proposedBy}{c.approvedBy && c.approvedBy.length ? ` · approved by ${c.approvedBy.join(', ')}` : ''}</Text>
+        <Text size="small">{c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need} · proposed by {c.mine ? 'you' : c.proposedBy}{c.approvedBy && c.approvedBy.length ? ` · approved by ${c.approvedBy.join(', ')}` : ''} · {c.id}</Text>
         {c.replaces ? <Text size="small">Replaces {c.replaces}{c.replacesTitle ? `: ${c.replacesTitle}` : ''}</Text> : null}
         {c.status === 'proposed' && !c.approvedByYou ? (
           <Inline space="space.100" alignBlock="center">
@@ -94,7 +94,7 @@ function VerifyTrail() {
       </Inline>
       {t ? (t.ok
         ? <SectionMessage appearance="success"><Text>Audit trail verified: {t.entries} entries, every hash matches.</Text></SectionMessage>
-        : <SectionMessage appearance="error"><Text>Audit trail broken at entry {t.brokenAt}: that stored entry no longer matches its hash.</Text></SectionMessage>) : null}
+        : <SectionMessage appearance="error"><Text>Audit trail broken at entry {t.brokenAt}{t.entry ? ` (${t.entry.action} on ${t.entry.decisionId})` : ''}: that stored entry no longer matches its hash.</Text></SectionMessage>) : null}
       {res && !res.ok ? <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage> : null}
     </Stack>
   );

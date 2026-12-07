@@ -133,7 +133,7 @@ test('verify: the page check passes, then names the edited entry', async () => {
   await h.propose(input, 'ana'); await h.approve('CC-001', 'raj');
   assert.deepEqual((await h.verify()).trail, { ok: true, entries: 2 });
   st.tamper((s) => { s.trail[1].detail.comment = 'edited'; return s; });
-  assert.deepEqual((await h.verify()).trail, { ok: false, brokenAt: 2 });
+  assert.deepEqual((await h.verify()).trail, { ok: false, brokenAt: 2, entry: { action: 'approve', decisionId: 'CC-001' } });
 });
 
 test('a change row does not reveal the id or title of a replaced decision the viewer cannot see', async () => {

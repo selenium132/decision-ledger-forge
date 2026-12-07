@@ -49,7 +49,8 @@ modules:
       function: check-fn
       actionVerb: GET
       description: Returns the active recorded decisions that apply to a Jira issue,
-        with reason, owner, date and source link.
+        with reason, owner, date and source link, and any replaced decisions the issue
+        still follows (drift).
       inputs:
         issueKey:
           title: Issue key

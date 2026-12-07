@@ -24,12 +24,26 @@ function DecisionRow({ hit }) {
         </Inline>
         <Text>Why: {d.rationale}</Text>
         <Text size="small">
-          {d.id} · decided {d.decidedAt}{d.owner ? ` by ${d.owner}` : ''}
+          decided {d.decidedAt}{d.owner ? ` by ${d.owner}` : ''} · {d.id}
           {hit.matched?.length ? ` · matched on ${hit.matched.join(', ')}` : ''}
         </Text>
         <SourceLink url={d.sourceUrl} />
       </Stack>
     </Box>
+  );
+}
+
+// Drift: the issue still matches a decision that was replaced, so it may be planned against the old rule.
+function Drift({ drift }) {
+  if (!drift || !drift.length) return null;
+  return (
+    <SectionMessage appearance="warning" title="This issue follows a replaced decision">
+      <Stack space="space.050">
+        {drift.map((x) => (
+          <Text key={x.decision.id}>"{x.decision.title}" was replaced{x.replacedBy ? ` by ${x.replacedBy.title} (${x.replacedBy.id})` : ''}. Check this issue against the current rule.</Text>
+        ))}
+      </Stack>
+    </SectionMessage>
   );
 }
 
@@ -43,7 +57,7 @@ function ChangeControl({ cc }) {
           <Lozenge appearance={inForce ? 'success' : 'moved'}>{inForce ? 'in force' : 'pending approval'}</Lozenge>
           <Text weight="bold">{c.title}</Text>
         </Inline>
-        <Text size="small">{c.id} · {c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need}{c.approvedBy && c.approvedBy.length ? ` · approved by ${c.approvedBy.join(', ')}` : ''}</Text>
+        <Text size="small">{c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need} · {c.id}{c.approvedBy && c.approvedBy.length ? ` · approved by ${c.approvedBy.join(', ')}` : ''}</Text>
         {c.replaces ? <Text size="small">{inForce ? 'Replaced' : 'Will replace'} {c.replaces}{c.replacesTitle ? `: ${c.replacesTitle}` : ''}</Text> : null}
       </Stack>
     </Box>
@@ -109,12 +123,13 @@ function Panel() {
         <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage>
       ) : res.hits.length ? (
         <>
-          <Heading size="small">{res.hits.length} recorded decision(s) apply to this issue</Heading>
+          <Heading size="small">{res.hits.length === 1 ? '1 recorded decision applies' : `${res.hits.length} recorded decisions apply`} to this issue</Heading>
           {res.hits.map((h) => <DecisionRow key={h.decision.id} hit={h} />)}
         </>
       ) : (
         <SectionMessage appearance="information"><Text>No recorded decision applies to this issue.</Text></SectionMessage>
       )}
+      <Drift drift={res.ok ? res.drift : null} />
       <ChangeControl cc={state.cc} />
       {adding
         ? <RecordForm onDone={(w) => { setWarnings(w); setAdding(false); load(); }} />
