@@ -135,3 +135,15 @@ test('verify: the page check passes, then names the edited entry', async () => {
   st.tamper((s) => { s.trail[1].detail.comment = 'edited'; return s; });
   assert.deepEqual((await h.verify()).trail, { ok: false, brokenAt: 2 });
 });
+
+test('a change row does not reveal the id or title of a replaced decision the viewer cannot see', async () => {
+  let readable = true;
+  const st = memStore({ ledger: [{ ...oldDecision, id: 'CF-77-x', title: 'Restricted decision', source: { kind: 'confluence', pageId: '77' } }] });
+  const h = makeRegulatedHandlers(st, async () => issue, clock, { names: async () => new Map(), canReadPage: async () => readable });
+  assert.ok((await h.propose({ ...input, replaces: 'CF-77-x' }, 'ana')).ok);
+  assert.equal((await h.changes('ana')).changes[0].replaces, 'CF-77-x');
+  readable = false;
+  const row = (await h.changes('zoe')).changes[0];
+  assert.deepEqual([row.replaces, row.replacesTitle], [null, null]);
+  assert.equal(JSON.stringify(row).includes('CF-77'), false);
+});

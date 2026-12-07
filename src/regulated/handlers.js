@@ -81,6 +81,7 @@ export function makeRegulatedHandlers(store, fetchIssue, clock = () => new Date(
     // Rows for the page and the panel. Account ids are not sent to the page: names come from the Jira user API.
     async rows(decisions, viewer) {
       const nm = await nameList(decisions.flatMap((d) => [d.proposer, ...(d.approvals || []).map((a) => a.by)]));
+      // The replaced decision is shown (id and title) only to people who can see it; otherwise nothing is said.
       const replacedTitles = new Map();
       for (const d of decisions) {
         if (d.replaces && !replacedTitles.has(d.replaces)) {
@@ -88,6 +89,7 @@ export function makeRegulatedHandlers(store, fetchIssue, clock = () => new Date(
           replacedTitles.set(d.replaces, old ? old.title : null);
         }
       }
+      const seen = (d) => (d.replaces && replacedTitles.get(d.replaces) ? d.replaces : null);
       return decisions.map((d) => {
         const approved = (d.approvals || []).some((a) => a.by === viewer);
         return {
@@ -95,7 +97,7 @@ export function makeRegulatedHandlers(store, fetchIssue, clock = () => new Date(
           have: (d.approvals || []).length, need: REQUIRED_APPROVALS[d.riskClass] || 1,
           mine: !!viewer && d.proposer === viewer, approvedByYou: approved,
           proposedBy: nm(d.proposer), approvedBy: (d.approvals || []).map((a) => nm(a.by)),
-          replaces: d.replaces || null, replacesTitle: d.replaces ? replacedTitles.get(d.replaces) || null : null,
+          replaces: seen(d), replacesTitle: seen(d) ? replacedTitles.get(d.replaces) : null,
           canApprove: !!viewer && d.status === 'proposed' && d.proposer !== viewer && !approved,
           createdAt: d.createdAt,
         };

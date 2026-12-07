@@ -33,7 +33,7 @@ Rovo is needed for the agent and MCP parts. A Forge demo site (`forge site provi
 
 ```
 npm install
-npm test                       # 77 unit tests, no network
+npm test                       # 78 unit tests, no network
 node scripts/tamper_demo.mjs   # builds a trail, edits a copy, verification names entry 2
 ```
 

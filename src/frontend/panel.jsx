@@ -44,7 +44,7 @@ function ChangeControl({ cc }) {
           <Text weight="bold">{c.title}</Text>
         </Inline>
         <Text size="small">{c.id} · {c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need}{c.approvedBy && c.approvedBy.length ? ` · approved by ${c.approvedBy.join(', ')}` : ''}</Text>
-        {c.replaces ? <Text size="small">{inForce ? 'Replaced' : 'Will replace'} {c.replaces}{c.replacesTitle ? `: ${c.replacesTitle}` : ' (from a Confluence page you cannot open)'}</Text> : null}
+        {c.replaces ? <Text size="small">{inForce ? 'Replaced' : 'Will replace'} {c.replaces}{c.replacesTitle ? `: ${c.replacesTitle}` : ''}</Text> : null}
       </Stack>
     </Box>
   );
