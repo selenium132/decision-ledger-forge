@@ -48,7 +48,30 @@ async function canReadPage(id) {
 
 const h = makeHandlers(store, fetchIssue, { canReadPage });
 const cf = makeConfluenceHandlers(store, fetchConfluencePage);
-const rg = makeRegulatedHandlers(store, fetchIssue);
+// Display names for account ids, read as the caller. Ids that cannot be read come back without a name.
+async function names(ids) {
+  const out = new Map();
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const res = await asUser().requestJira(route`/rest/api/3/user?accountId=${id}`);
+      if (res.ok) { const j = await res.json(); if (j.displayName) out.set(id, String(j.displayName).slice(0, 80)); }
+    } catch { /* unnamed */ }
+  }));
+  return out;
+}
+
+const rg = makeRegulatedHandlers(store, fetchIssue, undefined, { names, canReadPage });
+// Test switch for the demo video only: set with `forge variables set -e development DEMO_TAMPER on`.
+// It overwrites one stored audit entry so the Verify button can be seen to catch an edit. Off everywhere else.
+const tamperOn = () => process.env.DEMO_TAMPER === 'on';
+async function testTamper() {
+  if (!tamperOn()) return { ok: false, errors: ['not available'] };
+  const { rev, data } = await store.loadStateVersioned();
+  if (!data.trail || data.trail.length < 2) return { ok: false, errors: ['the trail needs two entries'] };
+  const trail = data.trail.map((e, i) => (i === 1 ? { ...e, detail: { ...e.detail, comment: 'edited directly in storage' } } : e));
+  const saved = await store.saveStateIfUnchanged(rev, { ...data, trail });
+  return saved ? { ok: true } : { ok: false, errors: ['try again'] };
+}
 // Rovo passes the caller in the second argument; it is the only source of the actor.
 const actorOf = (ctx) => ctx?.principal?.accountId || null;
 
@@ -74,6 +97,9 @@ export const ui = makeResolver({
   propose: ({ payload, context }) => rg.propose(payload, context.accountId),
   approve: ({ payload, context }) => rg.approve(payload.id, context.accountId, payload.comment),
   changes: ({ context }) => rg.changes(context.accountId),
-  issueChanges: ({ context }) => rg.issueChanges(context.extension.issue.key),
+  issueChanges: ({ context }) => rg.issueChanges(context.extension.issue.key, context.accountId),
+  verify: () => rg.verify(),
+  config: () => ({ tamperTest: tamperOn() }),
+  testTamper: () => testTamper(),
   report: ({ payload }) => rg.report(payload.id),
 });

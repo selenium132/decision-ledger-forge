@@ -60,8 +60,9 @@ export function propose(state, input, now) {
     decidedAt: now.slice(0, 10), sourceUrl: safeSourceUrl(input.sourceUrl),
     scope: input.scope || [], riskClass: input.riskClass, regulationRef: input.regulationRef.trim(),
     proposer: input.proposer, approvals: [], status: 'proposed', supersededBy: null, createdAt: now,
+    replaces: input.replaces ? String(input.replaces).trim().slice(0, 80) : null,
   };
-  return { ok: true, state: { decisions: [...state.decisions, decision], trail: appendEntry(state.trail, { action: 'propose', decisionId: id, actor: input.proposer, at: now, detail: { riskClass: input.riskClass, regulationRef: decision.regulationRef } }) } };
+  return { ok: true, state: { decisions: [...state.decisions, decision], trail: appendEntry(state.trail, { action: 'propose', decisionId: id, actor: input.proposer, at: now, detail: { riskClass: input.riskClass, regulationRef: decision.regulationRef, ...(decision.replaces ? { replaces: decision.replaces } : {}) } }) } };
 }
 
 export function approve(state, id, approver, now, comment = '') {
@@ -69,7 +70,7 @@ export function approve(state, id, approver, now, comment = '') {
   if (error) return { ok: false, errors: [error] };
   if (d.status !== 'proposed') return { ok: false, errors: [`decision ${id} is ${d.status}, not proposed`] };
   if (approver === d.proposer) return { ok: false, errors: ['the proposer cannot approve their own change'] };
-  if (d.approvals.some((a) => a.by === approver)) return { ok: false, errors: [`${approver} already approved ${id}`] };
+  if (d.approvals.some((a) => a.by === approver)) return { ok: false, errors: [`you already approved ${id}`] };
   const approvals = [...d.approvals, { by: approver, at: now, comment }];
   const effective = approvals.length >= REQUIRED_APPROVALS[d.riskClass];
   const upd = { ...d, approvals, status: effective ? 'active' : 'proposed' };

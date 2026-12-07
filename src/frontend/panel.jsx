@@ -43,7 +43,8 @@ function ChangeControl({ cc }) {
           <Lozenge appearance={inForce ? 'success' : 'moved'}>{inForce ? 'in force' : 'pending approval'}</Lozenge>
           <Text weight="bold">{c.title}</Text>
         </Inline>
-        <Text size="small">{c.id} · {c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need}</Text>
+        <Text size="small">{c.id} · {c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need}{c.approvedBy && c.approvedBy.length ? ` · approved by ${c.approvedBy.join(', ')}` : ''}</Text>
+        {c.replaces ? <Text size="small">{inForce ? 'Replaced' : 'Will replace'} {c.replaces}{c.replacesTitle ? `: ${c.replacesTitle}` : ''}</Text> : null}
       </Stack>
     </Box>
   );

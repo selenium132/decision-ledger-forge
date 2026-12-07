@@ -78,15 +78,26 @@ export function assertUnique(decisions, id) {
 
 // Score how related a decision is to a piece of work (issue summary + description + labels).
 // Scope terms weigh 3, title terms 2, rationale terms 1. Returns matched terms for explanation.
+// The issue's own spelling for a stemmed term ("hous" -> "housing"), for display only.
+function wordsByStem(text) {
+  const m = new Map();
+  for (const w of String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/)) {
+    const t = w.replace(/^-+|-+$/g, '');
+    if (t.length >= 3 && !STOP.has(t) && !m.has(stem(t))) m.set(stem(t), t);
+  }
+  return m;
+}
+
 export function relatedness(decision, workText, workLabels = []) {
   const work = new Set([...tokenize(workText), ...workLabels.flatMap((l) => tokenize(String(l)))]);
+  const spell = wordsByStem(`${workText} ${workLabels.join(' ')}`);
   const matched = new Set();
   let score = 0;
   let scopeHits = 0;
   for (const t of decision.scope || []) if (work.has(t)) { score += 3; scopeHits += 1; matched.add(t); }
   for (const t of uniq(tokenize(decision.title))) if (work.has(t) && !matched.has(t)) { score += 2; matched.add(t); }
   for (const t of uniq(tokenize(decision.rationale))) if (work.has(t) && !matched.has(t)) { score += 1; matched.add(t); }
-  return { score, matched: [...matched], scopeHits };
+  return { score, matched: [...matched].map((t) => spell.get(t) || t), scopeHits };
 }
 
 // Find active decisions that a piece of work should respect. threshold 3 = at least one scope hit

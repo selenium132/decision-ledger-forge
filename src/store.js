@@ -8,7 +8,7 @@
 import { kvs, Filter, FilterConditions } from '@forge/kvs';
 
 const KEY = 'decision-ledger:v1';
-const STATE_KEY = 'change-control:v2'; // v2 (12/7): hashes no longer depend on key order; v1 trails cannot be verified
+const STATE_KEY = 'change-control:v3'; // v2 (12/7): hashes no longer depend on key order. v3 (12/7): changes can replace a decision; v2 demo data dropped
 const REV = 'revision';
 const revKey = (key) => `rev:${key}`;
 

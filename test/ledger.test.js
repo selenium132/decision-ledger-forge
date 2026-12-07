@@ -62,3 +62,9 @@ test('search can include history and formats provenance for the agent', () => {
   assert.match(text, /source="https:\/\/example/);
   assert.match(text, /status=superseded/);
 });
+
+test('matched words are shown in the issue\'s own spelling, not as stems', async () => {
+  const { relatedness } = await import('../src/core/ledger.js');
+  const r = relatedness({ scope: ['hous'], title: 'Housing rule', rationale: 'x' }, 'Shorten the cycle for housing');
+  assert.deepEqual(r.matched, ['housing']);
+});

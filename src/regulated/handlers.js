@@ -1,28 +1,65 @@
 // Handlers for regulated change control. Same functions serve the Rovo agent, rovo:mcp tools and the UI.
 // The actor always comes from the platform identity, never from caller input, so "approve as someone else" is not possible.
 // Approval itself is offered only on the Jira page (a person presses Approve); see manifest.yml (12/7 security review).
-import { propose, approve, impactCheck, auditReport } from './audit.js';
+import { propose, approve, impactCheck, auditReport, verifyTrail } from './audit.js';
 import { REQUIRED_APPROVALS } from './glossary.js';
 import { mutateVersioned } from '../core/mutate.js';
 import { UNTRUSTED_NOTE, q, safeText } from '../core/safe.js';
+import { sourcePageOf, visibleTo } from '../handlers.js';
 
-export function makeRegulatedHandlers(store, fetchIssue, clock = () => new Date().toISOString()) {
+// One wording everywhere (page, panel, agent): a change is "pending approval" until it is "in force".
+export const STATUS_LABEL = { proposed: 'pending approval', active: 'in force', superseded: 'replaced' };
+export const label = (s) => STATUS_LABEL[s] || s;
+
+// opts.names(ids) -> Map(id -> display name) (Jira user API as the caller); opts.canReadPage for Confluence-derived decisions.
+export function makeRegulatedHandlers(store, fetchIssue, clock = () => new Date().toISOString(), opts = {}) {
+  const { names = async () => new Map(), canReadPage } = opts;
   // load -> change -> save only if nobody saved in between; otherwise read again (up to 5 times).
   const mutate = (fn) => mutateVersioned(store.loadStateVersioned, store.saveStateIfUnchanged, (state) => {
     const r = fn(state);
     return r.ok ? { ok: true, next: r.state, state: r.state } : r;
   });
   const need = (actor) => (actor ? null : { ok: false, errors: ['caller identity is missing; nothing was changed'] });
-  return {
+  // The decision a change replaces, only if this caller may see it (a Confluence-derived one needs page access).
+  const visibleDecision = async (id) => {
+    if (!id || !store.loadAll) return null;
+    const d = (await store.loadAll()).find((x) => x.id === id);
+    if (!d) return null;
+    return (await visibleTo([d], canReadPage)).length ? d : null;
+  };
+  const nameList = async (ids) => {
+    const m = await names([...new Set(ids.filter(Boolean))]).catch(() => new Map());
+    return (id) => m.get(id) || 'an Atlassian user';
+  };
+  // Once a change is in force, the decision it names is marked replaced by it (in the decision ledger).
+  const retire = async (change) => {
+    if (!change.replaces || !store.loadAllVersioned) return null;
+    const r = await mutateVersioned(store.loadAllVersioned, store.saveAllIfUnchanged, (all) => {
+      const old = all.find((x) => x.id === change.replaces);
+      if (!old || old.status !== 'active') return { ok: true };
+      return { ok: true, next: all.map((x) => (x.id === old.id ? { ...x, status: 'superseded', supersededBy: change.id } : x)) };
+    });
+    return r.ok ? change.replaces : null;
+  };
+  const self = {
     async propose(input, actor) {
       const e = need(actor); if (e) return e;
-      const r = await mutate((s) => propose(s, { ...input, scope: toList(input.scope), proposer: actor }, clock()));
+      const replaces = input.replaces ? String(input.replaces).trim() : '';
+      if (replaces) {
+        const d = await visibleDecision(replaces);
+        if (!d) return { ok: false, errors: [`unknown decision ${safeText(replaces, 80)}`] };
+        if (d.status !== 'active') return { ok: false, errors: [`decision ${d.id} is ${d.status}; only an active decision can be replaced`] };
+      }
+      const r = await mutate((s) => propose(s, { ...input, replaces: replaces || null, scope: toList(input.scope), proposer: actor }, clock()));
       return r.ok ? { ok: true, decision: r.state.decisions.at(-1) } : r;
     },
     async approve(id, actor, comment) {
       const e = need(actor); if (e) return e;
       const r = await mutate((s) => approve(s, id, actor, clock(), comment || ''));
-      return r.ok ? { ok: true, decision: r.state.decisions.find((d) => d.id === id) } : r;
+      if (!r.ok) return r;
+      const decision = r.state.decisions.find((d) => d.id === id);
+      const replaced = decision.status === 'active' ? await retire(decision) : null;
+      return { ok: true, decision, replaced };
     },
     async impact(issueKey) {
       const issue = await fetchIssue(issueKey);
@@ -30,55 +67,74 @@ export function makeRegulatedHandlers(store, fetchIssue, clock = () => new Date(
       const state = await store.loadState();
       return { ok: true, issue: { key: issueKey, summary: issue.summary }, impact: impactCheck(state, `${issue.summary}\n${issue.description || ''}`, issue.labels || []) };
     },
-    // Issue panel: changes that touch this issue, split into in force and waiting for approval, with counts.
-    async issueChanges(issueKey) {
-      const r = await this.impact(issueKey);
-      if (!r.ok) return r;
-      const row = (h) => {
-        const d = h.decision;
-        return { id: d.id, title: d.title, riskClass: d.riskClass, regulationRef: d.regulationRef,
-          have: (d.approvals || []).length, need: REQUIRED_APPROVALS[d.riskClass] || 1 };
-      };
-      return { ok: true, effective: r.impact.effective.map(row), pending: r.impact.pending.map(row) };
-    },
     async report(id) {
       const rep = auditReport(await store.loadState(), id);
-      return rep ? { ok: true, report: rep } : { ok: false, errors: [`unknown decision ${id}`] };
+      if (!rep) return { ok: false, errors: [`unknown decision ${id}`] };
+      const nm = await nameList(rep.approvals.map((a) => a.by));
+      return { ok: true, report: { ...rep, approvals: rep.approvals.map((a) => ({ ...a, by: nm(a.by) })), events: rep.events.map((x) => ({ action: x.action })) } };
     },
-    // Change-control list for the Jira page. Account ids are not sent to the page: the viewer sees "you" or not.
-    async changes(viewer) {
+    // Recompute the whole hash chain now, for the Verify button on the Jira page.
+    async verify() {
       const state = await store.loadState();
-      const rows = state.decisions.map((d) => {
-        const need = REQUIRED_APPROVALS[d.riskClass] || 1;
+      return { ok: true, trail: verifyTrail(state.trail) };
+    },
+    // Rows for the page and the panel. Account ids are not sent to the page: names come from the Jira user API.
+    async rows(decisions, viewer) {
+      const nm = await nameList(decisions.flatMap((d) => [d.proposer, ...(d.approvals || []).map((a) => a.by)]));
+      const replacedTitles = new Map();
+      for (const d of decisions) {
+        if (d.replaces && !replacedTitles.has(d.replaces)) {
+          const old = await visibleDecision(d.replaces);
+          replacedTitles.set(d.replaces, old ? old.title : null);
+        }
+      }
+      return decisions.map((d) => {
         const approved = (d.approvals || []).some((a) => a.by === viewer);
         return {
-          id: d.id, title: d.title, status: d.status, riskClass: d.riskClass, regulationRef: d.regulationRef,
-          have: (d.approvals || []).length, need, mine: !!viewer && d.proposer === viewer, approvedByYou: approved,
+          id: d.id, title: d.title, status: d.status, statusLabel: label(d.status), riskClass: d.riskClass, regulationRef: d.regulationRef,
+          have: (d.approvals || []).length, need: REQUIRED_APPROVALS[d.riskClass] || 1,
+          mine: !!viewer && d.proposer === viewer, approvedByYou: approved,
+          proposedBy: nm(d.proposer), approvedBy: (d.approvals || []).map((a) => nm(a.by)),
+          replaces: d.replaces || null, replacesTitle: d.replaces ? replacedTitles.get(d.replaces) || null : null,
           canApprove: !!viewer && d.status === 'proposed' && d.proposer !== viewer && !approved,
           createdAt: d.createdAt,
         };
-      }).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-      return { ok: true, changes: rows };
+      });
+    },
+    // Change-control list for the Jira page.
+    async changes(viewer) {
+      const state = await store.loadState();
+      const rows = await self.rows(state.decisions, viewer);
+      return { ok: true, changes: rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
+    },
+    // Issue panel: changes that touch this issue, split into in force and waiting for approval.
+    async issueChanges(issueKey, viewer) {
+      const r = await self.impact(issueKey);
+      if (!r.ok) return r;
+      const eff = await self.rows(r.impact.effective.map((h) => h.decision), viewer);
+      const pen = await self.rows(r.impact.pending.map((h) => h.decision), viewer);
+      return { ok: true, effective: eff, pending: pen };
     },
   };
+  return self;
 }
 
 const toList = (v) => (Array.isArray(v) ? v : String(v || '').split(',').map((x) => x.trim()).filter(Boolean));
 
-// Agent text. Ids, statuses and counts are written by the app; titles and references are typed by users,
-// so they are quoted, cleaned and preceded by the untrusted-data notice.
+// Agent text. Ids, statuses and counts are written by the app; titles, references and names are typed by
+// users, so they are quoted, cleaned and preceded by the untrusted-data notice.
 export function toRegulatedText(res) {
   if (!res.ok) return `Refused: ${res.errors.map((e) => safeText(e, 200)).join('; ')}`;
   if (res.report) {
     const r = res.report;
     const t = r.trail.ok ? `trail verified (${r.trail.entries} entries)` : `TRAIL BROKEN at entry ${r.trail.brokenAt}`;
-    return `${UNTRUSTED_NOTE}\n- id=${safeText(r.id, 30)} status=${safeText(r.status, 20)} risk=${safeText(r.riskClass, 10)} ${q('title', r.title, 200)} ${q('reference', r.regulationRef, 120)}\nApprovals: ${r.approvals.length ? r.approvals.map((a) => safeText(a.by, 80)).join(', ') : 'none'}\nEvents: ${r.events.map((e) => safeText(e.action, 20)).join(' > ')}\n${t}`;
+    return `${UNTRUSTED_NOTE}\n- id=${safeText(r.id, 30)} status=${safeText(label(r.status), 30)} risk=${safeText(r.riskClass, 10)} ${q('title', r.title, 200)} ${q('reference', r.regulationRef, 120)}\nApproved by: ${r.approvals.length ? r.approvals.map((a) => q('name', a.by, 80)).join(', ') : 'nobody yet'}\nEvents: ${r.events.map((e) => safeText(e.action, 20)).join(' > ')}\n${t}`;
   }
   if (res.impact) {
     const line = (h) => `- id=${safeText(h.decision.id, 30)} ${q('title', h.decision.title, 200)} ${q('reference', h.decision.regulationRef, 120)}`;
     const { effective, pending } = res.impact;
-    return `${UNTRUSTED_NOTE}\nChange impact for ${safeText(res.issue.key, 30)}:\nEffective:\n${effective.map(line).join('\n') || '- none'}\nPending approval (not yet in force):\n${pending.map(line).join('\n') || '- none'}`;
+    return `${UNTRUSTED_NOTE}\nChange impact for ${safeText(res.issue.key, 30)}:\nIn force:\n${effective.map(line).join('\n') || '- none'}\nPending approval (not yet in force):\n${pending.map(line).join('\n') || '- none'}`;
   }
   const d = res.decision;
-  return `${safeText(d.id, 30)} is ${safeText(d.status, 20)}; approvals ${d.approvals.length}/${REQUIRED_APPROVALS[d.riskClass] || 1}`;
+  return `${safeText(d.id, 30)} is ${safeText(label(d.status), 30)}; approvals ${d.approvals.length}/${REQUIRED_APPROVALS[d.riskClass] || 1}${d.replaces ? `; replaces ${safeText(d.replaces, 80)} once in force` : ''}`;
 }

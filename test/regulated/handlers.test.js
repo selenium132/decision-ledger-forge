@@ -17,7 +17,7 @@ test('scenario 1 approve: high risk becomes effective only after two other peopl
   assert.equal((await h.approve('CC-001', 'raj')).decision.status, 'proposed');
   assert.equal((await h.approve('CC-001', 'mei')).decision.status, 'active');
   const imp = toRegulatedText(await h.impact('QA-1'));
-  assert.match(imp, /Effective:\n- id=CC-001/);
+  assert.match(imp, /In force:\n- id=CC-001/);
 });
 
 test('scenario 2 refuse: self-approval, duplicate approval, missing identity, missing reference', async () => {
@@ -90,4 +90,48 @@ test('issue panel: a change is pending until the second approval, then in force'
   r = await h.issueChanges('QA-1');
   assert.deepEqual([r.effective.length, r.pending.length, r.effective[0].have], [1, 0, 2]);
   assert.equal('proposer' in r.effective[0], false); // no account ids sent to the panel
+});
+
+const oldDecision = { id: 'D-keep30', title: 'Keep the sterilization cycle at 30 minutes', rationale: 'seal retest pending', scope: ['sterilization'], status: 'active', decidedAt: '2026-12-01', createdAt: '2026-12-01' };
+const mkFull = (extra = {}) => {
+  const st = memStore({ ledger: [oldDecision, { ...oldDecision, id: 'CF-77-x', title: 'Confluence decision', source: { kind: 'confluence', pageId: '77' } }] });
+  const names = async (ids) => new Map(ids.map((i) => [i, `Name of ${i}`]));
+  return { st, h: makeRegulatedHandlers(st, async () => issue, clock, { names, canReadPage: async () => false, ...extra }) };
+};
+
+test('replace: the named decision is marked replaced only when the change comes into force', async () => {
+  const { h, st } = mkFull();
+  assert.ok((await h.propose({ ...input, replaces: 'D-keep30' }, 'ana')).ok);
+  await h.approve('CC-001', 'raj');
+  assert.equal(st.raw().find((d) => d.id === 'D-keep30').status, 'active');
+  const r = await h.approve('CC-001', 'mei');
+  assert.equal(r.replaced, 'D-keep30');
+  const old = st.raw().find((d) => d.id === 'D-keep30');
+  assert.deepEqual([old.status, old.supersededBy], ['superseded', 'CC-001']);
+  assert.ok(st.rawState().trail[0].detail.replaces === 'D-keep30'); // recorded in the hash-chained trail
+});
+
+test('replace: unknown, invisible or inactive decisions are refused at proposal', async () => {
+  const { h } = mkFull();
+  assert.match((await h.propose({ ...input, replaces: 'D-nope' }, 'ana')).errors[0], /unknown decision/);
+  assert.match((await h.propose({ ...input, replaces: 'CF-77-x' }, 'ana')).errors[0], /unknown decision/); // page not readable
+});
+
+test('names and labels: page rows carry display names, not account ids; panel says in force', async () => {
+  const { h } = mkFull();
+  await h.propose({ ...input, replaces: 'D-keep30' }, 'ana'); await h.approve('CC-001', 'raj'); await h.approve('CC-001', 'mei');
+  const row = (await h.changes('zoe')).changes[0];
+  assert.deepEqual([row.statusLabel, row.proposedBy, row.approvedBy.join('|'), row.replacesTitle], ['in force', 'Name of ana', 'Name of raj|Name of mei', oldDecision.title]);
+  assert.equal(JSON.stringify(row).includes('"raj"'), false);
+  const rep = toRegulatedText(await h.report('CC-001'));
+  assert.match(rep, /Approved by: name="Name of raj", name="Name of mei"/);
+  assert.match(rep, /status=in force/);
+});
+
+test('verify: the page check passes, then names the edited entry', async () => {
+  const { h, st } = mkFull();
+  await h.propose(input, 'ana'); await h.approve('CC-001', 'raj');
+  assert.deepEqual((await h.verify()).trail, { ok: true, entries: 2 });
+  st.tamper((s) => { s.trail[1].detail.comment = 'edited'; return s; });
+  assert.deepEqual((await h.verify()).trail, { ok: false, brokenAt: 2 });
 });

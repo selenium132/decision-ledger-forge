@@ -33,6 +33,7 @@ function Row({ d }) {
 
 
 const CHANGE_APPEARANCE = { proposed: 'inprogress', active: 'success', superseded: 'moved' };
+const LABEL = { proposed: 'pending approval', active: 'in force', superseded: 'replaced' };
 
 // One change. Approve is hidden once this viewer has approved. The proposer still sees it, and the server refuses it;
 // the server checks every approve, with the approver taken from the Forge context, never from the page.
@@ -44,7 +45,7 @@ function ChangeRow({ c, onDone }) {
     setBusy(true);
     try {
       const r = await invoke('approve', { id: c.id, comment });
-      setMsg(r.ok ? { ok: true, text: `Approved. ${r.decision.id} is ${r.decision.status} (${r.decision.approvals.length} of ${c.need}).` } : { ok: false, text: r.errors.join('; ') });
+      setMsg(r.ok ? { ok: true, text: `Approved. ${r.decision.id} is ${LABEL[r.decision.status] || r.decision.status} (${r.decision.approvals.length} of ${c.need}).${r.replaced ? ` ${r.replaced} is now marked replaced by ${r.decision.id}.` : ''}` } : { ok: false, text: r.errors.join('; ') });
       if (r.ok) onDone();
     } catch (e) {
       setMsg({ ok: false, text: String(e.message || e) });
@@ -55,10 +56,11 @@ function ChangeRow({ c, onDone }) {
     <Box padding="space.100">
       <Stack space="space.050">
         <Inline space="space.100" alignBlock="center">
-          <Lozenge appearance={CHANGE_APPEARANCE[c.status] || 'default'}>{c.status}</Lozenge>
+          <Lozenge appearance={CHANGE_APPEARANCE[c.status] || 'default'}>{c.statusLabel || LABEL[c.status] || c.status}</Lozenge>
           <Text weight="bold">{c.title}</Text>
         </Inline>
-        <Text size="small">{c.id} · {c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need} · {c.mine ? 'proposed by you' : 'proposed by another user'}{c.approvedByYou ? ' · you approved' : ''}</Text>
+        <Text size="small">{c.id} · {c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need} · proposed by {c.mine ? 'you' : c.proposedBy}{c.approvedBy && c.approvedBy.length ? ` · approved by ${c.approvedBy.join(', ')}` : ''}</Text>
+        {c.replaces ? <Text size="small">Replaces {c.replaces}{c.replacesTitle ? `: ${c.replacesTitle}` : ''}</Text> : null}
         {c.status === 'proposed' && !c.approvedByYou ? (
           <Inline space="space.100" alignBlock="center">
             <Textfield name={`comment-${c.id}`} placeholder="Comment (optional)" onChange={(e) => setComment(e.target.value)} />
@@ -68,6 +70,33 @@ function ChangeRow({ c, onDone }) {
         {msg ? <SectionMessage appearance={msg.ok ? 'success' : 'error'}><Text>{msg.text}</Text></SectionMessage> : null}
       </Stack>
     </Box>
+  );
+}
+
+// Recompute the hash chain of the audit trail and say whether any stored entry was edited.
+function VerifyTrail() {
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const [tamper, setTamper] = useState(false);
+  useEffect(() => { invoke('config').then((c) => setTamper(!!(c && c.tamperTest))).catch(() => {}); }, []);
+  const run = async () => {
+    setBusy(true);
+    try { setRes(await invoke('verify')); } catch (e) { setRes({ ok: false, errors: [String(e.message || e)] }); }
+    setBusy(false);
+  };
+  const edit = async () => { await invoke('testTamper'); setRes(null); };
+  const t = res && res.ok ? res.trail : null;
+  return (
+    <Stack space="space.100">
+      <Inline space="space.100" alignBlock="center">
+        <Button isDisabled={busy} onClick={run}>{busy ? 'Verifying' : 'Verify audit trail'}</Button>
+        {tamper ? <Button appearance="warning" onClick={edit}>Test only: edit stored entry 2</Button> : null}
+      </Inline>
+      {t ? (t.ok
+        ? <SectionMessage appearance="success"><Text>Audit trail verified: {t.entries} entries, every hash matches.</Text></SectionMessage>
+        : <SectionMessage appearance="error"><Text>Audit trail broken at entry {t.brokenAt}: that stored entry no longer matches its hash.</Text></SectionMessage>) : null}
+      {res && !res.ok ? <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage> : null}
+    </Stack>
   );
 }
 
@@ -87,6 +116,7 @@ function ChangeControl() {
       {res && !res.ok ? <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage> : null}
       {res && res.ok && !res.changes.length ? <SectionMessage appearance="information"><Text>No proposed changes yet.</Text></SectionMessage> : null}
       {res && res.ok ? res.changes.map((c) => <ChangeRow key={c.id} c={c} onDone={load} />) : null}
+      <VerifyTrail />
     </Stack>
   );
 }
