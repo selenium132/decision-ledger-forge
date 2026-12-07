@@ -61,3 +61,10 @@ test('drift: replaced decisions from pages the caller cannot read are not report
   const h = makeHandlers(st, async () => ({ summary: 'housing sterilization cycle run sheet', description: '', labels: [] }), { canReadPage: async () => false });
   assert.equal((await h.check('QAX-4')).drift.length, 0);
 });
+
+test('drift: the issue of the change that replaced the decision is not flagged against the decision it replaced', async () => {
+  const keep = { id: 'CF-1-a', title: 'Keep the housing sterilization cycle at 30 minutes', rationale: 'seal leaked', scope: ['hous', 'steriliz', 'cycle', 'minute'], status: 'superseded', supersededBy: 'CC-001', decidedAt: '2026-12-01', createdAt: '1' };
+  const st = memStore({ ledger: [keep], state: { decisions: [{ id: 'CC-001', title: 'Allow a 22 minute housing sterilization cycle once the seal retest passes', rationale: 'seal retest', scope: ['hous', 'steriliz', 'cycle', 'minute'], status: 'active' }], trail: [] } });
+  const h = makeHandlers(st, async () => ({ summary: 'Change housing sterilization cycle from 30 to 22 minutes', description: 'Seal retest passed', labels: [] }), { canReadPage: async () => true });
+  assert.equal((await h.check('QAX-1')).drift.length, 0);
+});

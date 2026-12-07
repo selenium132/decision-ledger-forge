@@ -1,6 +1,6 @@
 // Shared handlers. Rovo actions (also exposed through rovo:mcp as tools) and the UI resolver
 // both call these, so the agent, MCP clients and the issue panel see the same ledger.
-import { normalizeDecision, findRelevant, search, supersede, formatForAgent, newId, STATUSES } from './core/ledger.js';
+import { normalizeDecision, findRelevant, relatedness, search, supersede, formatForAgent, newId, STATUSES } from './core/ledger.js';
 import { mutateVersioned } from './core/mutate.js';
 import { safeText } from './core/safe.js';
 
@@ -47,7 +47,12 @@ export function makeHandlers(store, fetchIssue, { canReadPage } = {}) {
       const replaced = all.filter((d) => d.status === 'superseded').map((d) => ({ ...d, status: 'active' }));
       const state = store.loadState ? await store.loadState().catch(() => null) : null;
       const byId = new Map([...all, ...((state && state.decisions) || [])].map((d) => [d.id, d]));
-      const drift = findRelevant(replaced, text, issue.labels || [], { relative: 0 }).map((hit) => {
+      const drift = findRelevant(replaced, text, issue.labels || [], { relative: 0 }).filter((hit) => {
+        // The issue of the change that did the replacing (e.g. QAX-1) describes the old and the new rule alike.
+        // If it relates to the replacing decision at least as closely as to the old one, it is not drift.
+        const by = byId.get(hit.decision.supersededBy);
+        return !(by && relatedness(by, text, issue.labels || []).score >= hit.score);
+      }).map((hit) => {
         const by = byId.get(hit.decision.supersededBy);
         return { decision: { ...hit.decision, status: 'superseded' }, matched: hit.matched,
           replacedBy: by ? { id: by.id, title: by.title, status: by.status } : null };
