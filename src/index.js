@@ -35,7 +35,18 @@ async function fetchConfluencePage(id) {
   return res.json();
 }
 
-const h = makeHandlers(store, fetchIssue);
+// Can the caller read this Confluence page? Decisions imported from a page are shown only to people who can
+// read it (12/7 security review). Asked as the user; anything but a 2xx answer counts as "no".
+async function canReadPage(id) {
+  try {
+    const res = await asUser().requestConfluence(route`/wiki/api/v2/pages/${id}`);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+const h = makeHandlers(store, fetchIssue, { canReadPage });
 const cf = makeConfluenceHandlers(store, fetchConfluencePage);
 const rg = makeRegulatedHandlers(store, fetchIssue);
 // Rovo passes the caller in the second argument; it is the only source of the actor.
@@ -48,7 +59,7 @@ export const findDecisions = async (p) => toAgentText(await h.find(p.query, !!p.
 export const supersedeDecision = async (p) => toAgentText(await h.supersede(p.oldId, p.newId));
 
 export const proposeChange = async (p, ctx) => toRegulatedText(await rg.propose(p, actorOf(ctx)));
-export const approveChange = async (p, ctx) => toRegulatedText(await rg.approve(p.id, actorOf(ctx), p.comment));
+// No approve action for Rovo or MCP (12/7 security review): approval is a button on the Jira page, pressed by a person.
 export const impactCheck = async (p) => toRegulatedText(await rg.impact(p.issueKey || p.context?.jira?.issueKey));
 export const auditReportAction = async (p) => toRegulatedText(await rg.report(p.id));
 
@@ -62,5 +73,6 @@ export const ui = makeResolver({
   supersede: ({ payload }) => h.supersede(payload.oldId, payload.newId),
   propose: ({ payload, context }) => rg.propose(payload, context.accountId),
   approve: ({ payload, context }) => rg.approve(payload.id, context.accountId, payload.comment),
+  changes: ({ context }) => rg.changes(context.accountId),
   report: ({ payload }) => rg.report(payload.id),
 });

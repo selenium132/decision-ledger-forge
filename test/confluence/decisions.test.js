@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { memStore } from '../helpers/memstore.js';
 import assert from 'node:assert/strict';
 import { extractDecisionItems, toLedgerDecisions, pageIdFrom, pageInfo, bodyToAdf } from '../../src/confluence/decisions.js';
 import { makeConfluenceHandlers, toImportText } from '../../src/confluence/handlers.js';
@@ -70,10 +71,6 @@ test('page id is read from a URL, a pageId query or a bare number', () => {
   assert.equal(pageIdFrom('hello'), null);
 });
 
-function memStore() {
-  let data = [];
-  return { loadAll: async () => structuredClone(data), saveAll: async (d) => { data = structuredClone(d); }, raw: () => data };
-}
 
 test('import handler writes to the same ledger the panel, the agent and the list page read', async () => {
   const st = memStore();
@@ -82,7 +79,7 @@ test('import handler writes to the same ledger the panel, the agent and the list
   assert.equal(res.ok, true);
   assert.equal(res.imported.length, 3);
   assert.match(toImportText(res), /3 imported from "QA weekly notes"; 1 undecided item\(s\) left out/);
-  const h = makeHandlers(st, async () => ({ summary: 'Shorten sterilization cycle for housing', description: '', labels: [] }));
+  const h = makeHandlers(st, async () => ({ summary: 'Shorten sterilization cycle for housing', description: '', labels: [] }), { canReadPage: async (id) => id === '12345' });
   const hits = (await h.check('QA-1')).hits;
   assert.equal(hits[0].decision.id, 'CF-12345-a1');
   assert.match(hits[0].decision.sourceUrl, /\/pages\/12345\//);

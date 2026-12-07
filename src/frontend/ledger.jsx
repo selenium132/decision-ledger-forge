@@ -3,6 +3,14 @@ import ForgeReconciler, {
   Box, Button, Heading, Inline, Link, Lozenge, SectionMessage, Spinner, Stack, Text, Textfield,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+import { safeSourceUrl } from '../core/safe.js';
+
+// Only https links on an Atlassian Cloud site become links (12/7 security review); anything else is shown as text.
+function SourceLink({ url }) {
+  if (!url) return null;
+  const href = safeSourceUrl(url);
+  return href ? <Link href={href} openNewTab>Source</Link> : <Text size="small">Source (not linked): {String(url).slice(0, 200)}</Text>;
+}
 
 const FILTERS = [['all', 'All'], ['active', 'Active'], ['superseded', 'Superseded'], ['revoked', 'Revoked']];
 const APPEARANCE = { active: 'success', superseded: 'moved', revoked: 'removed' };
@@ -17,9 +25,69 @@ function Row({ d }) {
         </Inline>
         <Text>Why: {d.rationale}</Text>
         <Text size="small">{d.id} · decided {d.decidedAt}{d.owner ? ` by ${d.owner}` : ''}{d.supersededBy ? ` · replaced by ${d.supersededBy}` : ''}</Text>
-        {d.sourceUrl ? <Link href={d.sourceUrl} openNewTab>Source</Link> : null}
+        <SourceLink url={d.sourceUrl} />
       </Stack>
     </Box>
+  );
+}
+
+
+const CHANGE_APPEARANCE = { proposed: 'inprogress', active: 'success', superseded: 'moved' };
+
+// One change. Approve is offered only when the server says this viewer may approve (not the proposer, not twice);
+// the server checks again on approve, with the approver taken from the Forge context, never from the page.
+function ChangeRow({ c, onDone }) {
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const r = await invoke('approve', { id: c.id, comment });
+      setMsg(r.ok ? { ok: true, text: `Approved. ${r.decision.id} is ${r.decision.status} (${r.decision.approvals.length} of ${c.need}).` } : { ok: false, text: r.errors.join('; ') });
+      if (r.ok) onDone();
+    } catch (e) {
+      setMsg({ ok: false, text: String(e.message || e) });
+    }
+    setBusy(false);
+  };
+  return (
+    <Box padding="space.100">
+      <Stack space="space.050">
+        <Inline space="space.100" alignBlock="center">
+          <Lozenge appearance={CHANGE_APPEARANCE[c.status] || 'default'}>{c.status}</Lozenge>
+          <Text weight="bold">{c.title}</Text>
+        </Inline>
+        <Text size="small">{c.id} · {c.riskClass} risk · {c.regulationRef} · approvals {c.have} of {c.need} · {c.mine ? 'proposed by you' : 'proposed by another user'}{c.approvedByYou ? ' · you approved' : ''}</Text>
+        {c.status === 'proposed' ? (
+          <Inline space="space.100" alignBlock="center">
+            <Textfield name={`comment-${c.id}`} placeholder="Comment (optional)" onChange={(e) => setComment(e.target.value)} />
+            <Button appearance="primary" isDisabled={busy} onClick={run}>{busy ? 'Approving' : 'Approve'}</Button>
+          </Inline>
+        ) : null}
+        {msg ? <SectionMessage appearance={msg.ok ? 'success' : 'error'}><Text>{msg.text}</Text></SectionMessage> : null}
+      </Stack>
+    </Box>
+  );
+}
+
+function ChangeControl() {
+  const [state, setState] = useState({ loading: true });
+  const load = async () => {
+    try { setState({ loading: false, res: await invoke('changes') }); }
+    catch (e) { setState({ loading: false, res: { ok: false, errors: [String(e.message || e)] } }); }
+  };
+  useEffect(() => { load(); }, []);
+  const res = state.res;
+  return (
+    <Stack space="space.100">
+      <Heading size="medium">Change control</Heading>
+      <Text size="small">Regulated changes need approval by people other than the proposer (high risk: two). Approval is done here by a person; the Rovo agent cannot approve.</Text>
+      {state.loading ? <Spinner label="Loading changes" /> : null}
+      {res && !res.ok ? <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage> : null}
+      {res && res.ok && !res.changes.length ? <SectionMessage appearance="information"><Text>No proposed changes yet.</Text></SectionMessage> : null}
+      {res && res.ok ? res.changes.map((c) => <ChangeRow key={c.id} c={c} onDone={load} />) : null}
+    </Stack>
   );
 }
 
@@ -80,6 +148,7 @@ function LedgerPage() {
       {res && !res.ok ? <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage> : null}
       {res && res.ok && !res.decisions.length ? <SectionMessage appearance="information"><Text>No decisions with this status.</Text></SectionMessage> : null}
       {res && res.ok ? res.decisions.map((d) => <Row key={d.id} d={d} />) : null}
+      <ChangeControl />
       <ImportBox onDone={() => load(status)} />
     </Stack>
   );

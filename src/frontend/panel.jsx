@@ -4,6 +4,14 @@ import ForgeReconciler, {
   SectionMessage, Spinner, Stack, Text, Textfield, TextArea, useForm,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
+import { safeSourceUrl } from '../core/safe.js';
+
+// Only https links on an Atlassian Cloud site become links (12/7 security review); anything else is shown as text.
+function SourceLink({ url }) {
+  if (!url) return null;
+  const href = safeSourceUrl(url);
+  return href ? <Link href={href} openNewTab>Source</Link> : <Text size="small">Source (not linked): {String(url).slice(0, 200)}</Text>;
+}
 
 function DecisionRow({ hit }) {
   const d = hit.decision;
@@ -19,7 +27,7 @@ function DecisionRow({ hit }) {
           {d.id} · decided {d.decidedAt}{d.owner ? ` by ${d.owner}` : ''}
           {hit.matched?.length ? ` · matched on ${hit.matched.join(', ')}` : ''}
         </Text>
-        {d.sourceUrl ? <Link href={d.sourceUrl} openNewTab>Source</Link> : null}
+        <SourceLink url={d.sourceUrl} />
       </Stack>
     </Box>
   );
@@ -32,7 +40,7 @@ function RecordForm({ onDone }) {
     const r = await invoke('record', v);
     if (!r.ok) return setErrors(r.errors);
     setErrors(null);
-    onDone();
+    onDone(r.warnings || []);
   };
   return (
     <Form onSubmit={handleSubmit(submit)}>
@@ -57,6 +65,7 @@ function RecordForm({ onDone }) {
 function Panel() {
   const [state, setState] = useState({ loading: true });
   const [adding, setAdding] = useState(false);
+  const [warnings, setWarnings] = useState([]);
   const load = async () => {
     setState({ loading: true });
     try { setState({ loading: false, res: await invoke('check') }); }
@@ -68,6 +77,7 @@ function Panel() {
   const { res } = state;
   return (
     <Stack space="space.200">
+      {warnings.length ? <SectionMessage appearance="warning"><Text>Recorded. {warnings.join(' ')}</Text></SectionMessage> : null}
       {!res.ok ? (
         <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage>
       ) : res.hits.length ? (
@@ -79,7 +89,7 @@ function Panel() {
         <SectionMessage appearance="information"><Text>No recorded decision applies to this issue.</Text></SectionMessage>
       )}
       {adding
-        ? <RecordForm onDone={() => { setAdding(false); load(); }} />
+        ? <RecordForm onDone={(w) => { setWarnings(w); setAdding(false); load(); }} />
         : <Button onClick={() => setAdding(true)}>Record a decision</Button>}
     </Stack>
   );

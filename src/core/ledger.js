@@ -1,5 +1,6 @@
 // Pure decision-ledger logic. No Forge imports here so it can be unit-tested offline.
-// A decision: { id, title, rationale, owner, decidedAt, sourceUrl, scope: [terms], status, supersededBy, createdAt }
+// A decision: { id, title, rationale, owner, decidedAt, sourceUrl, scope: [terms], status, supersededBy, createdAt, source? }
+import { UNTRUSTED_NOTE, q, safeText, safeSourceUrl, SOURCE_REFUSED } from './safe.js';
 
 export const STATUSES = ['active', 'superseded', 'revoked'];
 
@@ -27,8 +28,11 @@ export function stem(t) {
   return t;
 }
 
-export function normalizeDecision(input, now = new Date().toISOString(), idGen = defaultId) {
+// The id never comes from the caller (12/7 security review: a caller-chosen id could collide with an existing
+// decision). The server passes `fixedId` only for ids it derives itself (Confluence import: CF-<page>-<item>).
+export function normalizeDecision(input, now = new Date().toISOString(), idGen = defaultId, { fixedId, source } = {}) {
   const errors = [];
+  const warnings = [];
   const title = (input.title || '').trim();
   const rationale = (input.rationale || '').trim();
   if (title.length < 5) errors.push('title must be at least 5 characters');
@@ -38,21 +42,38 @@ export function normalizeDecision(input, now = new Date().toISOString(), idGen =
   const explicit = splitList(input.scope);
   const scope = uniq(explicit.length ? explicit : tokenize(title).slice(0, 8));
   if (errors.length) return { ok: false, errors };
+  const rawUrl = String(input.sourceUrl || '').trim();
+  const sourceUrl = safeSourceUrl(rawUrl);
+  if (rawUrl && !sourceUrl) warnings.push(SOURCE_REFUSED);
   return {
     ok: true,
+    warnings,
     decision: {
-      id: input.id || idGen(),
+      id: fixedId || idGen(),
       title,
       rationale,
       owner: (input.owner || '').trim() || null,
       decidedAt: input.decidedAt || now.slice(0, 10),
-      sourceUrl: (input.sourceUrl || '').trim() || null,
+      sourceUrl,
       scope,
       status: 'active',
       supersededBy: null,
       createdAt: now,
+      ...(source ? { source } : {}),
     },
   };
+}
+
+// A fresh id that is not in `taken` (a Set of ids already in the ledger).
+export function newId(taken) {
+  for (let i = 0; i < 20; i++) { const id = defaultId(); if (!taken.has(id)) return id; }
+  throw new Error('could not allocate a unique decision id');
+}
+
+// Refuse to act on an id that appears more than once (data saved before ids were server-only).
+export function assertUnique(decisions, id) {
+  const c = decisions.filter((d) => d.id === id).length;
+  if (c > 1) throw new Error(`decision id ${id} is used by more than one decision; nothing was changed`);
 }
 
 // Score how related a decision is to a piece of work (issue summary + description + labels).
@@ -93,6 +114,8 @@ export function search(decisions, query, { includeInactive = false, limit = 10 }
 
 // Mark `oldId` superseded by `newId`. Returns the updated list; refuses cycles and unknown ids.
 export function supersede(decisions, oldId, newId) {
+  assertUnique(decisions, oldId);
+  assertUnique(decisions, newId);
   const byId = new Map(decisions.map((d) => [d.id, d]));
   if (!byId.has(oldId)) throw new Error(`unknown decision ${oldId}`);
   if (!byId.has(newId)) throw new Error(`unknown decision ${newId}`);
@@ -117,12 +140,16 @@ export function current(decisions, id) {
   return d || null;
 }
 
+// One line per decision; every user-typed field is quoted and cleaned by safeText (see safe.js).
 export function formatForAgent(results) {
   if (!results.length) return 'No recorded decisions apply.';
-  return results
-    .map(({ decision: d, matched }) =>
-      `- [${d.id}] ${d.title} (decided ${d.decidedAt}${d.owner ? ' by ' + d.owner : ''}; status ${d.status})\n  why: ${d.rationale}${d.sourceUrl ? '\n  source: ' + d.sourceUrl : ''}${matched && matched.length ? '\n  matched on: ' + matched.join(', ') : ''}`)
-    .join('\n');
+  return [UNTRUSTED_NOTE, ...results.map(({ decision: d, matched }) => [
+    `- id=${safeText(d.id, 60)} status=${safeText(d.status, 20)} decided=${safeText(d.decidedAt, 20)}`,
+    q('title', d.title, 200), q('why', d.rationale, 400),
+    d.owner ? q('owner', d.owner, 80) : '',
+    safeSourceUrl(d.sourceUrl) ? q('source', d.sourceUrl, 300) : '',
+    matched && matched.length ? q('matched', matched.join(', '), 120) : '',
+  ].filter(Boolean).join(' '))].join('\n');
 }
 
 function splitList(v) {

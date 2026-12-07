@@ -9,9 +9,9 @@ In a regulated team, such as a medical device maker, a process change needs a re
 - **Decisions panel** on a Jira issue: the decisions that apply to the issue, with reason, date, source link and the words it matched on.
 - **Decision Ledger page** in Jira: all decisions with All, Active, Superseded and Revoked filters.
 - **Confluence import**: reads the decision lists on a Confluence page. Items marked Decided are added with a link back to the page; undecided items are left out. Importing the same page again adds nothing.
-- **Change control**: a change is proposed with a reason, a risk class and a reference (clause, SOP or control id). It becomes effective only after approval by people other than the proposer: one approval for low and medium risk, two for high. The approver is the Atlassian account that calls the action.
+- **Change control**: a change is proposed with a reason, a risk class and a reference (clause, SOP or control id). It becomes effective only after approval by people other than the proposer: one approval for low and medium risk, two for high. Approval is a button in the Change control section of the Decision Ledger page; the approver is the signed-in Atlassian account.
 - **Audit trail**: each proposal, approval and replacement is appended to a trail in which every entry holds the hash of the previous one. Verification names the first entry that no longer matches.
-- **Rovo agent and MCP**: the Decision Keeper agent (`rovo:agent`) and the same 8 tools through `rovo:mcp`: record, check, find, supersede, propose, approve, impact check, audit report. Writes show a confirmation screen first.
+- **Rovo agent and MCP**: the Decision Keeper agent (`rovo:agent`) with 7 actions (record, check, find, supersede, propose, impact check, audit report) and 6 of them as `rovo:mcp` tools (supersede is agent-only). Neither can approve. In Rovo chat, writes show a confirmation screen first.
 
 Data stays in Forge storage. The app makes no external calls. It stores the reference text a team types and does not interpret any regulation. It is not a compliance product.
 
@@ -25,21 +25,29 @@ Rovo is needed for the agent and MCP parts. A Forge demo site (`forge site provi
 4. Rovo chat: **Ask Rovo**, open the agent selector, **Browse agents**, chat with **Decision Keeper** while an issue is open. Example prompts:
    - `Does this issue conflict with anything we decided?`
    - `Propose a change: allow a 22 minute sterilization cycle. Reason: validation run VR-22. Risk class: high. Reference: SOP-STER-014. Applies to: sterilization, cycle.`
-   - `Approve change CC-001.` (refused for the proposer; a second user can approve; high risk needs two)
    - `Show the audit report for CC-001.`
+   - To approve, open **Apps > Decision Ledger**, section **Change control**, and press **Approve** on CC-001. The proposer is refused; a second user can approve; high risk needs two.
 5. MCP tools: in Rovo Studio, create an agent, open **Add tools > Connected apps > Decision Ledger**.
 
 ## Local checks
 
 ```
 npm install
-npm test                       # 29 unit tests, no network
+npm test                       # 54 unit tests, no network
 node scripts/tamper_demo.mjs   # builds a trail, edits a copy, verification names entry 2
 ```
 
 ## How it is built
 
 One set of handlers serves the panel, the list page, the Rovo actions and the MCP tools (`src/handlers.js`, `src/regulated/handlers.js`). Approval rules and the hash chain (`src/regulated/audit.js`), matching (`src/core/ledger.js`) and the Confluence reader (`src/confluence/decisions.js`) are plain functions with unit tests. The hash uses canonical JSON with sorted keys, because Forge storage does not keep object key order; a test reproduces the reordering.
+
+## Security
+
+- Ids are assigned by the app. A caller cannot pick an id, so a new record cannot take the id of an existing one.
+- A decision imported from Confluence is shown only to people who can open the source page. The app checks this as the signed-in user, once per page per request; if the check fails, the decision is hidden.
+- Text sent back to the agent is marked as text users typed. Each field is quoted on one line, with line breaks, control characters and quote marks removed, and cut to a set length.
+- Only https links to an Atlassian Cloud site are saved as source links. Other links are dropped with a warning and are never shown as links.
+- Writes check a revision number in the same storage transaction. If another write landed in between, the app reads again and retries, so two writes at once do not drop each other.
 
 ## Limits
 

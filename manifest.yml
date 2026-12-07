@@ -31,7 +31,6 @@ modules:
         - find-decisions
         - supersede-decision
         - propose-change
-        - approve-change
         - impact-check
         - audit-report
   rovo:mcp:
@@ -41,9 +40,7 @@ modules:
         - check-issue-against-decisions
         - record-decision
         - find-decisions
-        - supersede-decision
         - propose-change
-        - approve-change
         - impact-check
         - audit-report
   action:
@@ -158,23 +155,6 @@ modules:
           type: string
           required: false
           description: Comma-separated terms the change touches.
-    - key: approve-change
-      name: Approve change
-      function: approve-fn
-      actionVerb: UPDATE
-      description: Approves a proposed change as the calling user. Refused for the
-        proposer and for a second approval by the same person.
-      inputs:
-        id:
-          title: Change id
-          type: string
-          required: true
-          description: Id such as CC-001.
-        comment:
-          title: Comment
-          type: string
-          required: false
-          description: Optional note recorded with the approval.
     - key: impact-check
       name: Change impact check
       function: impact-fn
@@ -212,8 +192,6 @@ modules:
       handler: index.supersedeDecision
     - key: propose-fn
       handler: index.proposeChange
-    - key: approve-fn
-      handler: index.approveChange
     - key: impact-fn
       handler: index.impactCheck
     - key: report-fn
@@ -238,6 +216,12 @@ app:
       - decisions
       - audit
       - change-control
+  storage:
+    entities:
+      - name: revision
+        attributes:
+          rev:
+            type: integer
   runtime:
     name: nodejs24.x
     memoryMB: 256

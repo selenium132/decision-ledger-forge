@@ -1,11 +1,8 @@
 import test from 'node:test';
+import { memStore } from './helpers/memstore.js';
 import assert from 'node:assert/strict';
 import { makeHandlers, toAgentText } from '../src/handlers.js';
 
-function memStore() {
-  let data = [];
-  return { loadAll: async () => structuredClone(data), saveAll: async (d) => { data = structuredClone(d); } };
-}
 const issues = {
   'SUP-1': { summary: 'Let support issue refunds up to 800 USD', description: 'Customers wait too long', labels: [] },
   'MOB-2': { summary: 'Crash on Android 9 login', description: '', labels: ['mobile'] },

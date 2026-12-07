@@ -1,6 +1,23 @@
 import { createHash } from 'node:crypto';
 import { REQUIRED_APPROVALS, RISK_CLASSES } from './glossary.js';
 import { findRelevant } from '../core/ledger.js';
+import { safeSourceUrl } from '../core/safe.js';
+
+// Change ids are always assigned here (12/7 security review: a caller-chosen id, or "count + 1" after a gap,
+// could repeat an existing id and let approvals land on the wrong change). Next number after the highest CC id.
+export function nextChangeId(decisions) {
+  const taken = new Set(decisions.map((d) => d.id));
+  let n = decisions.reduce((m, d) => { const x = /^CC-(\d+)$/.exec(String(d.id)); return x ? Math.max(m, Number(x[1])) : m; }, 0) + 1;
+  while (taken.has(`CC-${String(n).padStart(3, '0')}`)) n += 1;
+  return `CC-${String(n).padStart(3, '0')}`;
+}
+// One decision by id, or an error when the id is missing or used more than once (data from before 12/7).
+function one(decisions, id) {
+  const m = decisions.filter((x) => x.id === id);
+  if (!m.length) return { error: `unknown decision ${id}` };
+  if (m.length > 1) return { error: `decision id ${id} is used by more than one decision; nothing was changed` };
+  return { d: m[0] };
+}
 
 // Append-only audit trail: each entry carries the hash of the previous one, so editing history is detectable.
 const h = (s) => createHash('sha256').update(s).digest('hex');
@@ -37,10 +54,10 @@ export function propose(state, input, now) {
   if (!input.regulationRef || !input.regulationRef.trim()) errors.push('regulationRef is required (clause, SOP or control id)');
   if (!input.proposer) errors.push('proposer is required');
   if (errors.length) return { ok: false, errors };
-  const id = input.id || `CC-${String(state.decisions.length + 1).padStart(3, '0')}`;
+  const id = nextChangeId(state.decisions);
   const decision = {
     id, title: input.title.trim(), rationale: input.rationale.trim(), owner: input.proposer,
-    decidedAt: now.slice(0, 10), sourceUrl: input.sourceUrl || null,
+    decidedAt: now.slice(0, 10), sourceUrl: safeSourceUrl(input.sourceUrl),
     scope: input.scope || [], riskClass: input.riskClass, regulationRef: input.regulationRef.trim(),
     proposer: input.proposer, approvals: [], status: 'proposed', supersededBy: null, createdAt: now,
   };
@@ -48,8 +65,8 @@ export function propose(state, input, now) {
 }
 
 export function approve(state, id, approver, now, comment = '') {
-  const d = state.decisions.find((x) => x.id === id);
-  if (!d) return { ok: false, errors: [`unknown decision ${id}`] };
+  const { d, error } = one(state.decisions, id);
+  if (error) return { ok: false, errors: [error] };
   if (d.status !== 'proposed') return { ok: false, errors: [`decision ${id} is ${d.status}, not proposed`] };
   if (approver === d.proposer) return { ok: false, errors: ['the proposer cannot approve their own change'] };
   if (d.approvals.some((a) => a.by === approver)) return { ok: false, errors: [`${approver} already approved ${id}`] };
@@ -62,9 +79,11 @@ export function approve(state, id, approver, now, comment = '') {
 }
 
 export function supersedeApproved(state, oldId, newId, actor, now) {
-  const o = state.decisions.find((x) => x.id === oldId);
-  const n = state.decisions.find((x) => x.id === newId);
-  if (!o || !n) return { ok: false, errors: ['unknown decision id'] };
+  const a = one(state.decisions, oldId);
+  const b = one(state.decisions, newId);
+  if (a.error || b.error) return { ok: false, errors: [a.error || b.error] };
+  const o = a.d;
+  const n = b.d;
   if (n.status !== 'active') return { ok: false, errors: ['the replacing decision must be effective (fully approved) first'] };
   if (o.status !== 'active') return { ok: false, errors: [`decision ${oldId} is ${o.status}`] };
   return { ok: true, state: {

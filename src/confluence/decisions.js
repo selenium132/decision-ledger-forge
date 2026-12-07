@@ -45,7 +45,9 @@ export function toLedgerDecisions(items, page, existingIds = new Set(), now = ne
     const id = `CF-${page.id}-${it.localId || i + 1}`;
     if (existingIds.has(id)) { out.skippedExisting += 1; return; }
     const why = it.lead ? `Context on the page "${page.title}": ${it.lead}` : `Recorded in a decision list of the Confluence page "${page.title}"${it.heading ? `, section "${it.heading}"` : ''}.`;
-    const r = normalizeDecision({ id, title: it.text, rationale: why, scope: undefined, owner: page.owner || '', sourceUrl: page.url, decidedAt: page.decidedAt }, now);
+    // The id and the source are set by the server (fixedId / source), never read from user input.
+    // The page link goes through the same https + Atlassian host check as a typed link.
+    const r = normalizeDecision({ title: it.text, rationale: why, scope: undefined, owner: page.owner || '', sourceUrl: page.url, decidedAt: page.decidedAt }, now, undefined, { fixedId: id, source: { kind: 'confluence', pageId: String(page.id) } });
     if (r.ok) out.decisions.push(r.decision); else out.refused.push({ id, errors: r.errors });
   });
   return out;

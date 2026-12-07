@@ -59,6 +59,6 @@ test('search can include history and formats provenance for the agent', () => {
   assert.equal(all.length, 2);
   assert.ok(all.some((r) => r.decision.status === 'superseded'));
   const text = formatForAgent(all);
-  assert.match(text, /source: https:\/\/example/);
-  assert.match(text, /status superseded/);
+  assert.match(text, /source="https:\/\/example/);
+  assert.match(text, /status=superseded/);
 });

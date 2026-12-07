@@ -1,4 +1,5 @@
 // Import handler for Confluence decision lists. The page fetch is injected so the tests run offline.
+import { mutateVersioned } from '../core/mutate.js';
 import { extractDecisionItems, toLedgerDecisions, pageIdFrom, pageInfo, bodyToAdf } from './decisions.js';
 
 export function makeConfluenceHandlers(store, fetchPage, clock = () => new Date().toISOString()) {
@@ -11,10 +12,14 @@ export function makeConfluenceHandlers(store, fetchPage, clock = () => new Date(
       const adf = bodyToAdf(apiPage);
       const items = extractDecisionItems(adf);
       if (!items.length) return { ok: false, errors: [`page "${apiPage.title}" has no decision list`] };
-      const all = await store.loadAll();
       const page = pageInfo(apiPage);
-      const r = toLedgerDecisions(items, page, new Set(all.map((d) => d.id)), clock());
-      if (r.decisions.length) await store.saveAll([...all, ...r.decisions]);
+      const at = clock();
+      const m = await mutateVersioned(store.loadAllVersioned, store.saveAllIfUnchanged, (all) => {
+        const r = toLedgerDecisions(items, page, new Set(all.map((d) => d.id)), at);
+        return r.decisions.length ? { ok: true, next: [...all, ...r.decisions], r } : { ok: true, r };
+      });
+      if (!m.ok) return m;
+      const { r } = m;
       return { ok: true, page: { id: page.id, title: page.title, url: page.url }, imported: r.decisions, skippedUndecided: r.skippedUndecided, skippedExisting: r.skippedExisting, refused: r.refused };
     },
   };
