@@ -102,16 +102,21 @@ export function relatedness(decision, workText, workLabels = []) {
 
 // Find active decisions that a piece of work should respect. threshold 3 = at least one scope hit
 // or two weaker hits; keeps noise out of the issue panel.
+// The relative cut only removes noise: a decision with a scope hit always passes the absolute threshold, and
+// one high-scoring decision can raise the bar by at most RELATIVE_CAP points (12/7 review: a planted decision
+// must not hide others). Change control (impactCheck) calls this with relative: 0.
+export const RELATIVE_CAP = 3;
 export function findRelevant(decisions, workText, workLabels = [], { threshold = 3, limit = 5, relative = 0.5 } = {}) {
   const scored = decisions
     .filter((d) => d.status === 'active')
     .map((d) => ({ decision: d, ...relatedness(d, workText, workLabels) }));
-  // Relative cut (12/7): a decision that shares only a common word with the issue ("housing") is dropped when
-  // others match much more closely. Keep those scoring at least half of the best match.
+  // Relative cut (12/7): a decision without a scope hit that shares only common words with the issue is dropped
+  // when others match much more closely.
   const top = scored.reduce((m, r) => Math.max(m, r.score), 0);
+  const noiseBar = Math.max(threshold, Math.min(top * relative, threshold + RELATIVE_CAP));
   return scored
     // a single weak word ("support") is not enough: need a scope hit or two distinct matches
-    .filter((r) => r.score >= Math.max(threshold, top * relative) && (r.scopeHits >= 1 || r.matched.length >= 2))
+    .filter((r) => r.score >= (r.scopeHits >= 1 ? threshold : noiseBar) && (r.scopeHits >= 1 || r.matched.length >= 2))
     .sort((a, b) => b.score - a.score || b.decision.decidedAt.localeCompare(a.decision.decidedAt))
     .slice(0, limit);
 }

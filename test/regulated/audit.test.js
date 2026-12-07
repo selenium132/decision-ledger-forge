@@ -63,3 +63,12 @@ test('audit report lists approvals and events for one decision', () => {
   assert.deepEqual(rep.events.map((e) => e.action), ['propose', 'approve', 'approve', 'effective']);
   assert.equal(rep.trail.ok, true);
 });
+
+test('impact check reports every scope-matching change even next to a planted high-scoring one', async () => {
+  const { impactCheck } = await import('../../src/regulated/audit.js');
+  const d = (id, title, scope, status = 'active') => ({ id, title, rationale: 'r', scope, status, decidedAt: '2026-12-01', regulationRef: 'SOP-1' });
+  const state = { decisions: [d('CC-001', 'housing sterilization cycle minutes housing sterilization cycle', ['hous', 'steriliz', 'cycle', 'minute', 'shorten']),
+    d('CC-002', 'Labels before a housing run', ['hous'])], trail: [] };
+  const r = impactCheck(state, 'Shorten the housing sterilization cycle from 30 to 22 minutes');
+  assert.deepEqual(r.effective.map((h) => h.decision.id).sort(), ['CC-001', 'CC-002']);
+});

@@ -69,10 +69,28 @@ test('matched words are shown in the issue\'s own spelling, not as stems', async
   assert.deepEqual(r.matched, ['housing']);
 });
 
-test('a decision sharing only a common word is dropped when others match much more closely', () => {
+test('noise without a scope hit is dropped when another decision matches much more closely', () => {
   const mk = (id, title, scope) => ({ id, title, rationale: 'r', scope, status: 'active', decidedAt: '2026-12-01' });
   const ds = [mk('A', 'Keep the housing sterilization cycle at 30 minutes', ['hous', 'steriliz', 'cycle', 'minute']),
-    mk('B', 'Clear all labels before each housing run', ['clear', 'label', 'hous', 'run'])];
+    mk('B', 'Clear labels before each housing cycle', ['clear', 'label'])];
   const hits = findRelevant(ds, 'Shorten the housing sterilization cycle from 30 to 22 minutes');
   assert.deepEqual(hits.map((h) => h.decision.id), ['A']);
+});
+
+test('a planted high-scoring decision cannot hide a decision with a scope hit', () => {
+  const mk = (id, title, scope) => ({ id, title, rationale: 'r', scope, status: 'active', decidedAt: '2026-12-01' });
+  const planted = mk('P', 'housing sterilization cycle minutes shorten housing sterilization cycle', ['hous', 'steriliz', 'cycle', 'minute', 'shorten']);
+  const real = mk('R', 'Seal retest after a cycle change', ['cycle']);
+  const ids = findRelevant([planted, real], 'Shorten the housing sterilization cycle from 30 to 22 minutes').map((h) => h.decision.id);
+  assert.ok(ids.includes('R'));
+});
+
+test('relative cut can raise the bar by at most RELATIVE_CAP points', async () => {
+  const { RELATIVE_CAP } = await import('../src/core/ledger.js');
+  const mk = (id, title, scope) => ({ id, title, rationale: 'r', scope, status: 'active', decidedAt: '2026-12-01' });
+  const huge = mk('H', 'alpha beta gamma delta epsilon zeta', ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta']);
+  const weak = mk('W', 'theta iota kappa', []); // title-only hits: 3 terms x 2 = 6 = threshold 3 + cap 3
+  const ids = findRelevant([huge, weak], 'alpha beta gamma delta epsilon zeta theta iota kappa', [], { limit: 10 }).map((h) => h.decision.id);
+  assert.equal(RELATIVE_CAP, 3);
+  assert.ok(ids.includes('W'));
 });
