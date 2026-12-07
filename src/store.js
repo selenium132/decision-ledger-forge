@@ -7,8 +7,8 @@
 // caller reads again. Values saved before 12/7 (no __rev) read as revision 0.
 import { kvs, Filter, FilterConditions } from '@forge/kvs';
 
-const KEY = 'decision-ledger:v1';
-const STATE_KEY = 'change-control:v3'; // v2 (12/7): hashes no longer depend on key order. v3 (12/7): changes can replace a decision; v2 demo data dropped
+const KEY = 'decision-ledger:v2'; // v2 (12/7): demo ledger reset before the final recording; v1 is left unread
+const STATE_KEY = 'change-control:v4'; // v2 (12/7): hashes no longer depend on key order. v3 (12/7): changes can replace a decision; v2 demo data dropped
 const REV = 'revision';
 const revKey = (key) => `rev:${key}`;
 

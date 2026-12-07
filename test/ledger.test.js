@@ -68,3 +68,11 @@ test('matched words are shown in the issue\'s own spelling, not as stems', async
   const r = relatedness({ scope: ['hous'], title: 'Housing rule', rationale: 'x' }, 'Shorten the cycle for housing');
   assert.deepEqual(r.matched, ['housing']);
 });
+
+test('a decision sharing only a common word is dropped when others match much more closely', () => {
+  const mk = (id, title, scope) => ({ id, title, rationale: 'r', scope, status: 'active', decidedAt: '2026-12-01' });
+  const ds = [mk('A', 'Keep the housing sterilization cycle at 30 minutes', ['hous', 'steriliz', 'cycle', 'minute']),
+    mk('B', 'Clear all labels before each housing run', ['clear', 'label', 'hous', 'run'])];
+  const hits = findRelevant(ds, 'Shorten the housing sterilization cycle from 30 to 22 minutes');
+  assert.deepEqual(hits.map((h) => h.decision.id), ['A']);
+});

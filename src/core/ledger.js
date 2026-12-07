@@ -102,12 +102,16 @@ export function relatedness(decision, workText, workLabels = []) {
 
 // Find active decisions that a piece of work should respect. threshold 3 = at least one scope hit
 // or two weaker hits; keeps noise out of the issue panel.
-export function findRelevant(decisions, workText, workLabels = [], { threshold = 3, limit = 5 } = {}) {
-  return decisions
+export function findRelevant(decisions, workText, workLabels = [], { threshold = 3, limit = 5, relative = 0.5 } = {}) {
+  const scored = decisions
     .filter((d) => d.status === 'active')
-    .map((d) => ({ decision: d, ...relatedness(d, workText, workLabels) }))
+    .map((d) => ({ decision: d, ...relatedness(d, workText, workLabels) }));
+  // Relative cut (12/7): a decision that shares only a common word with the issue ("housing") is dropped when
+  // others match much more closely. Keep those scoring at least half of the best match.
+  const top = scored.reduce((m, r) => Math.max(m, r.score), 0);
+  return scored
     // a single weak word ("support") is not enough: need a scope hit or two distinct matches
-    .filter((r) => r.score >= threshold && (r.scopeHits >= 1 || r.matched.length >= 2))
+    .filter((r) => r.score >= Math.max(threshold, top * relative) && (r.scopeHits >= 1 || r.matched.length >= 2))
     .sort((a, b) => b.score - a.score || b.decision.decidedAt.localeCompare(a.decision.decidedAt))
     .slice(0, limit);
 }

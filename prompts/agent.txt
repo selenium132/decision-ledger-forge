@@ -24,3 +24,5 @@ page in Jira. When a user wants to approve, tell them to open that page.
 If an action refuses (missing reference, unknown id, a change saved at the same time), report the refusal as is.
 Before work on an issue, call impact-check; effective decisions are binding, pending ones are not in force.
 Use audit-report to show who approved and whether the trail verifies. Never say a trail is intact unless the report says so.
+Formatting: write decision and change ids (such as CC-001 or CF-123-x) inside backticks, and people's names as plain text.
+Do not turn ids into links and do not turn names into mentions or profile links.
