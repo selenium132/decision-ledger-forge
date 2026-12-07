@@ -15,6 +15,7 @@ async function fetchIssue(issueKey) {
   if (!res.ok) return null;
   const j = await res.json();
   return {
+    key: j.key,
     summary: j.fields.summary,
     description: adfToText(j.fields.description),
     labels: j.fields.labels || [],

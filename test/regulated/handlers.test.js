@@ -153,7 +153,7 @@ test('preflight: a plan that follows a replaced decision gets "ask a person" and
   const h = makeRegulatedHandlers(st, async () => ({ summary: 'Print the run sheet', description: '', labels: [] }), clock, { names: async (ids) => new Map(ids.map((i) => [i, 'Agent user'])), canReadPage: async () => true });
   const r = await h.preflight('QAX-4', 'Set the sterilization cycle to 30 minutes on the run sheet', 'ana');
   assert.equal(r.verdict, 'ask a person');
-  assert.deepEqual(r.reasons.map((x) => [x.kind, x.id, x.by && x.by.id]), [['replaced', 'D-keep30', 'CC-001']]);
+  assert.deepEqual(r.reasons.filter((x) => x.kind === 'replaced').map((x) => [x.id, x.by && x.by.id]), [['D-keep30', 'CC-001']]);
   const t = toRegulatedText(r);
   assert.match(t, /ASK A PERSON/); assert.match(t, /Receipt #1 /);
   const trail = st.rawState().trail;
@@ -168,4 +168,26 @@ test('preflight: an unrelated plan is clear, and a missing identity or plan is r
   assert.equal((await h.preflight('QAX-9', 'Update the onboarding checklist wording', 'ana')).verdict, 'clear');
   assert.equal((await h.preflight('QAX-9', 'Update the onboarding checklist wording', null)).ok, false);
   assert.equal((await h.preflight('QAX-9', '', 'ana')).ok, false);
+});
+
+test('preflight review: any regulated change the work touches (pending, in force or replaced) means ask a person', async () => {
+  for (const status of ['proposed', 'active', 'superseded']) {
+    const st = memStore({ state: { decisions: [{ id: 'CC-007', title: 'Housing sterilization cycle change', scope: ['steriliz', 'cycle'], status, approvals: [], riskClass: 'high', decidedAt: '2026-12-01' }], trail: [] } });
+    const h = makeRegulatedHandlers(st, async () => ({ key: 'QAX-4', summary: 'Sterilization cycle run sheet', description: '', labels: [] }), clock, { canReadPage: async () => true });
+    const r = await h.preflight('QAX-4', 'Print the sheet for line 2', 'ana');
+    assert.equal(r.verdict, 'ask a person', status);
+  }
+});
+
+test('preflight review: receipts use the Jira key in their own namespace and are rate limited per person and issue', async () => {
+  const st = memStore();
+  const h = makeRegulatedHandlers(st, async () => ({ key: 'CC-001', summary: 'Onboarding wording', description: '', labels: [] }), () => '2026-12-07T10:00:00Z', { canReadPage: async () => true });
+  const a = await h.preflight('cc-001', 'Reword the onboarding checklist', 'ana');
+  assert.equal(st.rawState().trail[0].decisionId, 'issue:CC-001'); // an issue key that looks like a change id cannot collide
+  const b = await h.preflight('cc-001', 'Reword the onboarding checklist again', 'ana');
+  assert.equal(b.reused, true);
+  assert.equal(b.receipt.seq, a.receipt.seq);
+  assert.equal(st.rawState().trail.length, 1);
+  await h.preflight('cc-001', 'Reword it', 'raj'); // another person gets their own receipt
+  assert.equal(st.rawState().trail.length, 2);
 });

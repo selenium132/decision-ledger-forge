@@ -11,6 +11,7 @@ import { sourcePageOf, visibleTo } from '../handlers.js';
 // One wording everywhere (page, panel, agent): a change is "pending approval" until it is "in force".
 export const STATUS_LABEL = { proposed: 'pending approval', active: 'in force', superseded: 'replaced' };
 export const label = (s) => STATUS_LABEL[s] || s;
+export const RECEIPT_WINDOW_MS = 10 * 60 * 1000;
 
 // opts.names(ids) -> Map(id -> display name) (Jira user API as the caller); opts.canReadPage for Confluence-derived decisions.
 export function makeRegulatedHandlers(store, fetchIssue, clock = () => new Date().toISOString(), opts = {}) {
@@ -90,25 +91,41 @@ export function makeRegulatedHandlers(store, fetchIssue, clock = () => new Date(
       const active = findRelevant(ledger, planText, [], opts).map((h) => h.decision);
       const replaced = findRelevant(ledger.filter((d) => d.status === 'superseded').map((d) => ({ ...d, status: 'active' })), text, [], opts)
         .map((h) => ({ ...h.decision, status: 'superseded' }));
-      const pending = impactCheck(state0, planText).pending.map((h) => h.decision);
+      // Change control is matched on the same text and labels as the drift check, over every status (12/7 review:
+      // a pending, in-force or replaced regulated change that the work touches always needs a person).
+      const cc = findRelevant(state0.decisions.map((d) => ({ ...d, ccStatus: d.status, status: 'active' })), text, issue.labels || [], opts)
+        .map((h) => ({ ...h.decision, status: h.decision.ccStatus }));
       const byId = new Map([...ledger, ...state0.decisions].map((d) => [d.id, d]));
       const reasons = [
         ...replaced.map((d) => { const by = byId.get(d.supersededBy); return { kind: 'replaced', id: d.id, title: d.title, by: by ? { id: by.id, title: by.title } : null }; }),
-        ...pending.map((d) => ({ kind: 'pending', id: d.id, title: d.title })),
+        ...cc.map((d) => ({ kind: d.status === 'proposed' ? 'pending' : 'change', id: d.id, title: d.title, status: d.status })),
         ...active.map((d) => ({ kind: 'active', id: d.id, title: d.title })),
       ];
-      const verdict = replaced.length || pending.length ? 'ask a person' : 'clear';
+      const verdict = replaced.length || cc.length ? 'ask a person' : 'clear';
+      // The receipt names the issue by the key Jira returned, in its own namespace (never a change id).
+      const key = String(issue.key || issueKey).toUpperCase();
+      const ref = `issue:${key}`;
       const at = clock();
-      const r = await mutate((s) => ({ ok: true, state: { ...s, trail: appendEntry(s.trail, { action: 'preflight', decisionId: issueKey, actor, at,
-        detail: { via, verdict, plan: planText.slice(0, 200), decisions: reasons.map((x) => x.id) } }) } }));
+      // A read-only check must not grow the shared trail without limit: the same person on the same issue gets
+      // at most one new receipt per RECEIPT_WINDOW_MS; within that window the latest receipt is returned again.
+      const recent = (s) => [...s.trail].reverse().find((x) => x.action === 'preflight' && x.decisionId === ref && x.actor === actor
+        && Date.parse(at) - Date.parse(x.at) < RECEIPT_WINDOW_MS);
+      let reused = false;
+      const r = await mutate((s) => {
+        const prev = recent(s);
+        if (prev) { reused = true; return { ok: true, state: s }; }
+        return { ok: true, state: { ...s, trail: appendEntry(s.trail, { action: 'preflight', decisionId: ref, actor, at,
+          detail: { via, verdict, plan: planText.slice(0, 200), decisions: reasons.map((x) => x.id) } }) } };
+      });
       if (!r.ok) return r;
-      const entry = r.state.trail.at(-1);
-      return { ok: true, issue: { key: issueKey }, verdict, reasons, receipt: { seq: entry.seq, hash: entry.hash.slice(0, 12), at } };
+      const entry = reused ? recent(r.state) : r.state.trail.at(-1);
+      return { ok: true, issue: { key }, verdict, reasons, reused, receipt: { seq: entry.seq, hash: entry.hash.slice(0, 12), at: entry.at } };
     },
     // Receipts of agent preflight checks on one issue, newest first, for the issue panel (names, not account ids).
     async receipts(issueKey, limit = 3) {
       const state = await store.loadState();
-      const rows = state.trail.filter((x) => x.action === 'preflight' && x.decisionId === issueKey).slice(-limit).reverse();
+      const ref = `issue:${String(issueKey).toUpperCase()}`;
+      const rows = state.trail.filter((x) => x.action === 'preflight' && x.decisionId === ref).slice(-limit).reverse();
       const nm = await nameList(rows.map((x) => x.actor));
       return { ok: true, receipts: rows.map((x) => ({ seq: x.seq, hash: x.hash.slice(0, 12), at: x.at, by: nm(x.actor), via: x.detail.via, verdict: x.detail.verdict, decisions: x.detail.decisions || [] })) };
     },
@@ -180,8 +197,9 @@ export function toRegulatedText(res) {
     const line = (x) => x.kind === 'replaced'
       ? `- follows replaced decision \`${safeText(x.id, 60)}\` ${q('title', x.title, 200)}${x.by ? `, replaced by \`${safeText(x.by.id, 60)}\` ${q('title', x.by.title, 200)}` : ''}`
       : x.kind === 'pending' ? `- touches change \`${safeText(x.id, 60)}\` ${q('title', x.title, 200)} that is waiting for approval`
+      : x.kind === 'change' ? `- touches regulated change \`${safeText(x.id, 60)}\` ${q('title', x.title, 200)} (${safeText(label(x.status), 30)})`
       : `- applies: decision \`${safeText(x.id, 60)}\` ${q('title', x.title, 200)}`;
-    return `${UNTRUSTED_NOTE}\nPreflight for ${safeText(res.issue.key, 30)}: ${res.verdict === 'clear' ? 'CLEAR' : 'ASK A PERSON before acting'}\n${res.reasons.map(line).join('\n') || '- no recorded decision touches this plan'}\nReceipt #${res.receipt.seq} (${safeText(res.receipt.hash, 12)}) written to the audit trail.`;
+    return `${UNTRUSTED_NOTE}\nPreflight for ${safeText(res.issue.key, 30)}: ${res.verdict === 'clear' ? 'CLEAR' : 'ASK A PERSON before acting'}\n${res.reasons.map(line).join('\n') || '- no recorded decision touches this plan'}\nReceipt #${res.receipt.seq} (${safeText(res.receipt.hash, 12)}) ${res.reused ? 'already in the audit trail from a check in the last 10 minutes' : 'written to the audit trail'}.`;
   }
   const d = res.decision;
   return `${safeText(d.id, 30)} is ${safeText(label(d.status), 30)}; approvals ${d.approvals.length}/${REQUIRED_APPROVALS[d.riskClass] || 1}${d.replaces ? `; replaces ${safeText(d.replaces, 80)} once in force` : ''}`;
