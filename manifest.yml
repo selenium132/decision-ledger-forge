@@ -1,0 +1,245 @@
+# app.id is filled by `forge register` once the Atlassian developer account exists.
+modules:
+  jira:issuePanel:
+    - key: decision-ledger-panel
+      resource: panel
+      resolver:
+        function: ui-fn
+      render: native
+      title: Decisions
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  jira:globalPage:
+    - key: decision-ledger-page
+      resource: ledger-page
+      resolver:
+        function: ui-fn
+      render: native
+      title: Decision Ledger
+  rovo:agent:
+    - key: decision-keeper
+      name: Decision Keeper
+      description: Checks Jira work against decisions your team already recorded, and
+        records new ones with their reasons.
+      prompt: resource:prompts;agent.txt
+      conversationStarters:
+        - Does this issue conflict with anything we decided?
+        - Record a decision
+        - What did we decide about refunds?
+      actions:
+        - check-issue-against-decisions
+        - record-decision
+        - find-decisions
+        - supersede-decision
+        - propose-change
+        - approve-change
+        - impact-check
+        - audit-report
+  rovo:mcp:
+    - key: decision-ledger-mcp
+      name: Decision Ledger
+      tools:
+        - check-issue-against-decisions
+        - record-decision
+        - find-decisions
+        - supersede-decision
+        - propose-change
+        - approve-change
+        - impact-check
+        - audit-report
+  action:
+    - key: check-issue-against-decisions
+      name: Check issue against decisions
+      function: check-fn
+      actionVerb: GET
+      description: Returns the active recorded decisions that apply to a Jira issue,
+        with reason, owner, date and source link.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Jira issue key such as SUP-12. Defaults to the issue the user is
+            viewing.
+    - key: record-decision
+      name: Record decision
+      function: record-fn
+      actionVerb: CREATE
+      description: Records a team decision. Requires the decision and the reason for it.
+      inputs:
+        title:
+          title: Decision
+          type: string
+          required: true
+          description: The decision in one sentence.
+        rationale:
+          title: Reason
+          type: string
+          required: true
+          description: Why the decision was made.
+        scope:
+          title: Applies to
+          type: string
+          required: false
+          description: Comma-separated terms the decision applies to, such as refund,
+            finance.
+        owner:
+          title: Decided by
+          type: string
+          required: false
+          description: Person or group that made the decision.
+        sourceUrl:
+          title: Source link
+          type: string
+          required: false
+          description: Link to the meeting notes, page or issue where it was decided.
+    - key: find-decisions
+      name: Find decisions
+      function: find-fn
+      actionVerb: GET
+      description: Searches recorded decisions by topic. Superseded decisions are
+        included only when includeHistory is true.
+      inputs:
+        query:
+          title: Topic
+          type: string
+          required: true
+          description: Words describing the topic, such as log retention.
+        includeHistory:
+          title: Include history
+          type: boolean
+          required: false
+          description: Also return superseded and revoked decisions.
+    - key: supersede-decision
+      name: Supersede decision
+      function: supersede-fn
+      actionVerb: UPDATE
+      description: Marks an old decision as replaced by a newer recorded decision.
+      inputs:
+        oldId:
+          title: Old decision id
+          type: string
+          required: true
+          description: Id of the decision being replaced.
+        newId:
+          title: New decision id
+          type: string
+          required: true
+          description: Id of the decision that replaces it.
+    - key: propose-change
+      name: Propose change
+      function: propose-fn
+      actionVerb: CREATE
+      description: Proposes a regulated change. It stays proposed until enough people
+        other than the proposer approve it. Needs a reason, a risk class and a
+        regulation or SOP reference.
+      inputs:
+        title:
+          title: Change
+          type: string
+          required: true
+          description: The change in one sentence.
+        rationale:
+          title: Reason
+          type: string
+          required: true
+          description: Why the change is made.
+        riskClass:
+          title: Risk class
+          type: string
+          required: true
+          description: low, medium or high. High needs two approvals.
+        regulationRef:
+          title: Reference
+          type: string
+          required: true
+          description: Clause, SOP or control id the change relates to.
+        scope:
+          title: Applies to
+          type: string
+          required: false
+          description: Comma-separated terms the change touches.
+    - key: approve-change
+      name: Approve change
+      function: approve-fn
+      actionVerb: UPDATE
+      description: Approves a proposed change as the calling user. Refused for the
+        proposer and for a second approval by the same person.
+      inputs:
+        id:
+          title: Change id
+          type: string
+          required: true
+          description: Id such as CC-001.
+        comment:
+          title: Comment
+          type: string
+          required: false
+          description: Optional note recorded with the approval.
+    - key: impact-check
+      name: Change impact check
+      function: impact-fn
+      actionVerb: GET
+      description: Lists the effective and the pending decisions that a Jira issue
+        touches. Pending ones are not in force.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Jira issue key. Defaults to the issue the user is viewing.
+    - key: audit-report
+      name: Audit report
+      function: report-fn
+      actionVerb: GET
+      description: Returns the approvals and audit events of one change and whether
+        the hash-chained trail still verifies.
+      inputs:
+        id:
+          title: Change id
+          type: string
+          required: true
+          description: Id such as CC-001.
+  function:
+    - key: ui-fn
+      handler: index.ui
+    - key: check-fn
+      handler: index.checkIssue
+    - key: record-fn
+      handler: index.recordDecision
+    - key: find-fn
+      handler: index.findDecisions
+    - key: supersede-fn
+      handler: index.supersedeDecision
+    - key: propose-fn
+      handler: index.proposeChange
+    - key: approve-fn
+      handler: index.approveChange
+    - key: impact-fn
+      handler: index.impactCheck
+    - key: report-fn
+      handler: index.auditReportAction
+resources:
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: ledger-page
+    path: src/frontend/ledger.jsx
+  - key: prompts
+    path: prompts
+permissions:
+  scopes:
+    - read:jira-work
+    - read:page:confluence
+    - storage:app
+app:
+  rovo:
+    tag: decled
+    description: Records team decisions with reasons and checks Jira work against them
+    keywords:
+      - decisions
+      - audit
+      - change-control
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/34eeccaa-4afd-454e-8148-6cc5e37a57da

@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeDecision, findRelevant, supersede, current, search, formatForAgent } from '../src/core/ledger.js';
+
+let n = 0;
+const mk = (o, date = '2026-11-01') => {
+  const r = normalizeDecision({ decidedAt: date, ...o }, '2026-12-01T00:00:00Z', () => 'D' + ++n);
+  assert.ok(r.ok, JSON.stringify(r.errors));
+  return r.decision;
+};
+
+test('rejects a decision without rationale', () => {
+  const r = normalizeDecision({ title: 'Use Postgres for billing' });
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(), /rationale/);
+});
+
+test('finds the decision a new issue would contradict, ignores unrelated ones', () => {
+  const ds = [
+    mk({ title: 'Refunds over 500 USD need finance approval', rationale: 'Audit finding Q3', scope: 'refund, finance' }),
+    mk({ title: 'Mobile app drops Android 9 support', rationale: 'Under 1% of sessions', scope: 'android, mobile' }),
+  ];
+  const hits = findRelevant(ds, 'Support agents should issue refunds up to 800 USD without waiting', ['support']);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].decision.title, 'Refunds over 500 USD need finance approval');
+  assert.ok(hits[0].matched.includes('refund') || hits[0].matched.includes('refunds'));
+});
+
+test('different issues surface different decisions', () => {
+  const ds = [
+    mk({ title: 'Refunds over 500 USD need finance approval', rationale: 'Audit', scope: 'refund' }),
+    mk({ title: 'Mobile app drops Android 9 support', rationale: 'Usage', scope: 'android' }),
+  ];
+  assert.equal(findRelevant(ds, 'Crash on Android 9 login screen')[0].decision.scope.includes('android'), true);
+  assert.equal(findRelevant(ds, 'Customer asks for refund of order')[0].decision.scope.includes('refund'), true);
+});
+
+test('superseded decisions stop applying and current() follows the chain', () => {
+  let ds = [
+    mk({ title: 'Release train every two weeks', rationale: 'Team size', scope: 'release' }),
+    mk({ title: 'Release train every week', rationale: 'Faster feedback', scope: 'release' }, '2026-11-20'),
+  ];
+  ds = supersede(ds, ds[0].id, ds[1].id);
+  const hits = findRelevant(ds, 'Plan the next release');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].decision.title, 'Release train every week');
+  assert.equal(current(ds, ds[0].id).id, ds[1].id);
+  assert.throws(() => supersede(ds, ds[1].id, ds[0].id), /cycle/);
+});
+
+test('search can include history and formats provenance for the agent', () => {
+  let ds = [
+    mk({ title: 'Store logs for 30 days', rationale: 'Cost', scope: 'logs, retention', sourceUrl: 'https://example.atlassian.net/wiki/x', owner: 'Ops' }),
+    mk({ title: 'Store logs for 90 days', rationale: 'Compliance', scope: 'logs, retention' }),
+  ];
+  ds = supersede(ds, ds[0].id, ds[1].id);
+  assert.equal(search(ds, 'log retention').length, 1);
+  const all = search(ds, 'log retention', { includeInactive: true });
+  assert.equal(all.length, 2);
+  assert.ok(all.some((r) => r.decision.status === 'superseded'));
+  const text = formatForAgent(all);
+  assert.match(text, /source: https:\/\/example/);
+  assert.match(text, /status superseded/);
+});

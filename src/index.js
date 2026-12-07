@@ -1,0 +1,66 @@
+// Forge entry points: Rovo actions (also MCP tools) and the UI Kit resolver.
+// Named imports only: in a type=module package the bundler gives CommonJS default imports as the
+// namespace object ("resolver_out_namespaceObject is not a constructor", seen on the first deploy).
+import { asUser, route } from '@forge/api';
+import { makeResolver } from '@forge/resolver';
+import * as store from './store.js';
+import { makeHandlers, toAgentText } from './handlers.js';
+import { makeRegulatedHandlers, toRegulatedText } from './regulated/handlers.js';
+import { makeConfluenceHandlers } from './confluence/handlers.js';
+
+async function fetchIssue(issueKey) {
+  // asUser: the caller only sees decisions checked against issues they can read
+  const res = await asUser()
+    .requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,description,labels`);
+  if (!res.ok) return null;
+  const j = await res.json();
+  return {
+    summary: j.fields.summary,
+    description: adfToText(j.fields.description),
+    labels: j.fields.labels || [],
+  };
+}
+
+function adfToText(node) {
+  if (!node) return '';
+  if (typeof node === 'string') return node;
+  if (node.type === 'text') return node.text || '';
+  return (node.content || []).map(adfToText).join(' ');
+}
+
+// Confluence page for the import. Read as the signed-in user, so only pages they can open can be imported.
+async function fetchConfluencePage(id) {
+  const res = await asUser().requestConfluence(route`/wiki/api/v2/pages/${id}?body-format=atlas_doc_format`);
+  if (!res.ok) return null;
+  return res.json();
+}
+
+const h = makeHandlers(store, fetchIssue);
+const cf = makeConfluenceHandlers(store, fetchConfluencePage);
+const rg = makeRegulatedHandlers(store, fetchIssue);
+// Rovo passes the caller in the second argument; it is the only source of the actor.
+const actorOf = (ctx) => ctx?.principal?.accountId || null;
+
+// --- Rovo actions / MCP tools -------------------------------------------------
+export const recordDecision = async (p) => toAgentText(await h.record(p));
+export const checkIssue = async (p) => toAgentText(await h.check(p.issueKey || p.context?.jira?.issueKey));
+export const findDecisions = async (p) => toAgentText(await h.find(p.query, !!p.includeHistory));
+export const supersedeDecision = async (p) => toAgentText(await h.supersede(p.oldId, p.newId));
+
+export const proposeChange = async (p, ctx) => toRegulatedText(await rg.propose(p, actorOf(ctx)));
+export const approveChange = async (p, ctx) => toRegulatedText(await rg.approve(p.id, actorOf(ctx), p.comment));
+export const impactCheck = async (p) => toRegulatedText(await rg.impact(p.issueKey || p.context?.jira?.issueKey));
+export const auditReportAction = async (p) => toRegulatedText(await rg.report(p.id));
+
+// --- UI resolver --------------------------------------------------------------
+export const ui = makeResolver({
+  check: ({ context }) => h.check(context.extension.issue.key),
+  list: ({ payload }) => h.list(payload?.status),
+  importPage: ({ payload }) => cf.importPage(payload?.page),
+  record: ({ payload }) => h.record(payload),
+  find: ({ payload }) => h.find(payload.query, payload.includeHistory),
+  supersede: ({ payload }) => h.supersede(payload.oldId, payload.newId),
+  propose: ({ payload, context }) => rg.propose(payload, context.accountId),
+  approve: ({ payload, context }) => rg.approve(payload.id, context.accountId, payload.comment),
+  report: ({ payload }) => rg.report(payload.id),
+});

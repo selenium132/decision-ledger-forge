@@ -1,0 +1,50 @@
+# Decision Ledger for Jira
+
+A Forge app that keeps a team's recorded decisions and approved changes next to the Jira work they govern. Built for Codegeist 2026 (category: Apps for Specialized Industries).
+
+In a regulated team, such as a medical device maker, a process change needs a recorded reason, a reference to the rule behind it, and sign-off from people other than the author. That record usually sits in a spreadsheet or a Confluence page that nobody opens while working a Jira issue. Decision Ledger shows it on the issue.
+
+## What it does
+
+- **Decisions panel** on a Jira issue: the decisions that apply to the issue, with reason, date, source link and the words it matched on.
+- **Decision Ledger page** in Jira: all decisions with All, Active, Superseded and Revoked filters.
+- **Confluence import**: reads the decision lists on a Confluence page. Items marked Decided are added with a link back to the page; undecided items are left out. Importing the same page again adds nothing.
+- **Change control**: a change is proposed with a reason, a risk class and a reference (clause, SOP or control id). It becomes effective only after approval by people other than the proposer: one approval for low and medium risk, two for high. The approver is the Atlassian account that calls the action.
+- **Audit trail**: each proposal, approval and replacement is appended to a trail in which every entry holds the hash of the previous one. Verification names the first entry that no longer matches.
+- **Rovo agent and MCP**: the Decision Keeper agent (`rovo:agent`) and the same 8 tools through `rovo:mcp`: record, check, find, supersede, propose, approve, impact check, audit report. Writes show a confirmation screen first.
+
+Data stays in Forge storage. The app makes no external calls. It stores the reference text a team types and does not interpret any regulation. It is not a compliance product.
+
+## Testing it
+
+Rovo is needed for the agent and MCP parts. A Forge demo site (`forge site provision`) includes Rovo. Without Rovo, the Decisions panel and the Decision Ledger page give the same record and lookup.
+
+1. Install with the installation link on a Jira site. For the Confluence import, also allow it on Confluence on the same site.
+2. Open any Jira issue. Under the title, open the app actions button and pick **Decisions**. Use **Record a decision** (decision, reason, words it applies to). The panel then lists it on issues whose summary, description or labels contain those words.
+3. In Confluence, add a page with a decision list (type `/decision`). Mark some items Decided. In Jira, open **Apps > Decision Ledger**, paste the page URL or id and press **Import decisions**.
+4. Rovo chat: **Ask Rovo**, open the agent selector, **Browse agents**, chat with **Decision Keeper** while an issue is open. Example prompts:
+   - `Does this issue conflict with anything we decided?`
+   - `Propose a change: allow a 22 minute sterilization cycle. Reason: validation run VR-22. Risk class: high. Reference: SOP-STER-014. Applies to: sterilization, cycle.`
+   - `Approve change CC-001.` (refused for the proposer; a second user can approve; high risk needs two)
+   - `Show the audit report for CC-001.`
+5. MCP tools: in Rovo Studio, create an agent, open **Add tools > Connected apps > Decision Ledger**.
+
+## Local checks
+
+```
+npm install
+npm test                       # 29 unit tests, no network
+node scripts/tamper_demo.mjs   # builds a trail, edits a copy, verification names entry 2
+```
+
+## How it is built
+
+One set of handlers serves the panel, the list page, the Rovo actions and the MCP tools (`src/handlers.js`, `src/regulated/handlers.js`). Approval rules and the hash chain (`src/regulated/audit.js`), matching (`src/core/ledger.js`) and the Confluence reader (`src/confluence/decisions.js`) are plain functions with unit tests. The hash uses canonical JSON with sorted keys, because Forge storage does not keep object key order; a test reproduces the reordering.
+
+## Limits
+
+Matching uses issue text and labels. The trail covers changes made through change control; it does not compare the ordinary ledger against the trail. A Confluence decision item has no reason field, so the reason comes from the paragraph before the list. Demo data in the video is fictional.
+
+## License
+
+MIT

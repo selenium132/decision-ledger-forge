@@ -1,0 +1,88 @@
+import React, { useEffect, useState } from 'react';
+import ForgeReconciler, {
+  Box, Button, Form, FormSection, FormFooter, Heading, Inline, Label, Link, Lozenge,
+  SectionMessage, Spinner, Stack, Text, Textfield, TextArea, useForm,
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+
+function DecisionRow({ hit }) {
+  const d = hit.decision;
+  return (
+    <Box padding="space.100">
+      <Stack space="space.050">
+        <Inline space="space.100" alignBlock="center">
+          <Lozenge appearance={d.status === 'active' ? 'success' : 'removed'}>{d.status}</Lozenge>
+          <Text weight="bold">{d.title}</Text>
+        </Inline>
+        <Text>Why: {d.rationale}</Text>
+        <Text size="small">
+          {d.id} · decided {d.decidedAt}{d.owner ? ` by ${d.owner}` : ''}
+          {hit.matched?.length ? ` · matched on ${hit.matched.join(', ')}` : ''}
+        </Text>
+        {d.sourceUrl ? <Link href={d.sourceUrl} openNewTab>Source</Link> : null}
+      </Stack>
+    </Box>
+  );
+}
+
+function RecordForm({ onDone }) {
+  const { handleSubmit, register, getFieldId } = useForm();
+  const [errors, setErrors] = useState(null);
+  const submit = async (v) => {
+    const r = await invoke('record', v);
+    if (!r.ok) return setErrors(r.errors);
+    setErrors(null);
+    onDone();
+  };
+  return (
+    <Form onSubmit={handleSubmit(submit)}>
+      <FormSection>
+        {errors ? <SectionMessage appearance="error"><Text>{errors.join('; ')}</Text></SectionMessage> : null}
+        <Label labelFor={getFieldId('title')}>Decision</Label>
+        <Textfield {...register('title', { required: true })} />
+        <Label labelFor={getFieldId('rationale')}>Why (required)</Label>
+        <TextArea {...register('rationale', { required: true })} />
+        <Label labelFor={getFieldId('scope')}>Applies to (comma-separated terms)</Label>
+        <Textfield {...register('scope')} />
+        <Label labelFor={getFieldId('owner')}>Decided by</Label>
+        <Textfield {...register('owner')} />
+        <Label labelFor={getFieldId('sourceUrl')}>Source link (meeting notes, page, issue)</Label>
+        <Textfield {...register('sourceUrl')} />
+      </FormSection>
+      <FormFooter><Button appearance="primary" type="submit">Record decision</Button></FormFooter>
+    </Form>
+  );
+}
+
+function Panel() {
+  const [state, setState] = useState({ loading: true });
+  const [adding, setAdding] = useState(false);
+  const load = async () => {
+    setState({ loading: true });
+    try { setState({ loading: false, res: await invoke('check') }); }
+    catch (e) { setState({ loading: false, res: { ok: false, errors: [String(e.message || e)] } }); }
+  };
+  useEffect(() => { load(); }, []);
+
+  if (state.loading) return <Spinner label="Checking recorded decisions" />;
+  const { res } = state;
+  return (
+    <Stack space="space.200">
+      {!res.ok ? (
+        <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage>
+      ) : res.hits.length ? (
+        <>
+          <Heading size="small">{res.hits.length} recorded decision(s) apply to this issue</Heading>
+          {res.hits.map((h) => <DecisionRow key={h.decision.id} hit={h} />)}
+        </>
+      ) : (
+        <SectionMessage appearance="information"><Text>No recorded decision applies to this issue.</Text></SectionMessage>
+      )}
+      {adding
+        ? <RecordForm onDone={() => { setAdding(false); load(); }} />
+        : <Button onClick={() => setAdding(true)}>Record a decision</Button>}
+    </Stack>
+  );
+}
+
+ForgeReconciler.render(<React.StrictMode><Panel /></React.StrictMode>);

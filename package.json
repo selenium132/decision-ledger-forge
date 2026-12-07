@@ -1,0 +1,21 @@
+{
+  "name": "decision-ledger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "devDependencies": {
+    "yaml": "^2.9.1"
+  },
+  "dependencies": {
+    "@forge/api": "*",
+    "@forge/kvs": "*",
+    "@forge/react": "*",
+    "@forge/resolver": "*",
+    "@forge/bridge": "*",
+    "react": "^18.3.1"
+  }
+}
