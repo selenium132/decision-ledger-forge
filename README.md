@@ -31,6 +31,10 @@ Rovo is needed for the agent and MCP parts. A Forge demo site (`forge site provi
    - To approve, open **Apps > Decision Ledger**, section **Change control**, and press **Approve** on CC-001. The proposer is refused; a second user can approve; high risk needs two.
 5. MCP tools: in Rovo Studio, create an agent, open **Add tools > Connected apps > Decision Ledger**.
 
+## Skill for other agents
+
+`skills/decision-ledger/SKILL.md` tells an agent that reaches the MCP tools to call `preflight-check` before acting on an issue and to stop and ask a person unless the result is CLEAR. It lists the tool inputs and what the tools do not do. It has not been run with a third-party agent client yet; the Rovo Studio path in step 5 above has been run.
+
 ## Local checks
 
 ```
