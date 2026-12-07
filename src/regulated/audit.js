@@ -94,9 +94,10 @@ export function supersedeApproved(state, oldId, newId, actor, now) {
 }
 
 // Change-impact check: which effective decisions does a proposed work item touch? Pending ones are reported separately.
+// No relative cut and no count limit (12/7 review): every change that matches is reported, so many weak decisions cannot push a relevant one out.
 export function impactCheck(state, workText, labels = []) {
-  const effective = findRelevant(state.decisions, workText, labels, { relative: 0 });
-  const pending = findRelevant(state.decisions.map((d) => (d.status === 'proposed' ? { ...d, status: 'active' } : { ...d, status: 'x' })), workText, labels, { relative: 0 });
+  const effective = findRelevant(state.decisions, workText, labels, { relative: 0, limit: Infinity });
+  const pending = findRelevant(state.decisions.map((d) => (d.status === 'proposed' ? { ...d, status: 'active' } : { ...d, status: 'x' })), workText, labels, { relative: 0, limit: Infinity });
   return { effective, pending: pending.filter((p) => state.decisions.find((d) => d.id === p.decision.id).status === 'proposed') };
 }
 

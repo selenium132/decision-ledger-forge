@@ -72,3 +72,13 @@ test('impact check reports every scope-matching change even next to a planted hi
   const r = impactCheck(state, 'Shorten the housing sterilization cycle from 30 to 22 minutes');
   assert.deepEqual(r.effective.map((h) => h.decision.id).sort(), ['CC-001', 'CC-002']);
 });
+
+test('impact check has no count limit: many weaker matches cannot push a relevant change out', async () => {
+  const { impactCheck } = await import('../../src/regulated/audit.js');
+  const d = (id, title, scope) => ({ id, title, rationale: 'r', scope, status: 'active', decidedAt: '2026-12-01', regulationRef: 'SOP-1' });
+  const filler = Array.from({ length: 12 }, (_, i) => d(`CC-${String(i + 10).padStart(3, '0')}`, `housing sterilization cycle minutes note ${i}`, ['hous', 'steriliz', 'cycle', 'minute']));
+  const state = { decisions: [...filler, d('CC-001', 'Seal retest after a cycle change', ['cycle'])], trail: [] };
+  const ids = impactCheck(state, 'Shorten the housing sterilization cycle from 30 to 22 minutes').effective.map((h) => h.decision.id);
+  assert.equal(ids.length, 13);
+  assert.ok(ids.includes('CC-001'));
+});
