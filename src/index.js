@@ -99,6 +99,7 @@ export const ui = makeResolver({
   list: ({ payload }) => h.list(payload?.status),
   importPage: ({ payload }) => cf.importPage(payload?.page),
   record: ({ payload }) => h.record(payload),
+  seed: () => h.seedSample(),
   find: ({ payload }) => h.find(payload.query, payload.includeHistory),
   supersede: ({ payload }) => h.supersede(payload.oldId, payload.newId),
   propose: ({ payload, context }) => rg.propose(payload, context.accountId),

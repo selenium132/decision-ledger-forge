@@ -153,6 +153,25 @@ function ImportBox({ onDone }) {
   );
 }
 
+function SeedBox({ onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const run = async () => {
+    setBusy(true);
+    try { const r = await invoke('seed'); setMsg(r); if (r.ok) onDone(); }
+    catch (e) { setMsg({ ok: false, errors: [String(e.message || e)] }); }
+    setBusy(false);
+  };
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Try it with sample data</Heading>
+      <Text size="small">Adds two sample decisions about a sterilization cycle hold, one replaced by the other. Then open an issue whose summary says to plan the standard hold for the sterilization cycle: the panel flags it as following a replaced decision. No Rovo needed.</Text>
+      <Inline><Button isDisabled={busy} onClick={run}>{busy ? 'Adding' : 'Add sample decisions'}</Button></Inline>
+      {msg ? <SectionMessage appearance={msg.ok ? 'success' : 'error'}><Text>{msg.ok ? (msg.added ? 'Added 2 sample decisions.' : 'Sample decisions are already there.') : msg.errors.join('; ')}</Text></SectionMessage> : null}
+    </Stack>
+  );
+}
+
 function LedgerPage() {
   const [status, setStatus] = useState('all');
   const [state, setState] = useState({ loading: true });
@@ -181,6 +200,7 @@ function LedgerPage() {
       {res && res.ok ? res.decisions.map((d) => <Row key={d.id} d={d} />) : null}
       <ChangeControl />
       <ImportBox onDone={() => load(status)} />
+      <SeedBox onDone={() => load(status)} />
     </Stack>
   );
 }

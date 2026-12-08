@@ -36,6 +36,21 @@ export function makeHandlers(store, fetchIssue, { canReadPage } = {}) {
       }).then(({ next, ...res }) => res);
     },
 
+    // Sample data for a site with no Rovo (12/9): one replaced and one active decision, so the panel, drift and the
+    // list page can be tried right away. Safe to press twice: it adds nothing if the sample title is already there.
+    async seedSample() {
+      const OLD = 'Sample: sterilization cycle keeps the standard hold';
+      const NEW = 'Sample: sterilization cycle may use the short hold';
+      const all = await store.loadAll();
+      if (all.some((d) => d.title === OLD || d.title === NEW)) return { ok: true, added: 0 };
+      const o = await this.record({ title: OLD, rationale: 'Sample decision. Original validation run.', scope: 'sterilization, cycle, standard, hold', owner: 'Sample owner' });
+      if (!o.ok) return o;
+      const n = await this.record({ title: NEW, rationale: 'Sample decision. A later validation run allowed a shorter cycle.', scope: 'sterilization, cycle, short, hold', owner: 'Sample owner' });
+      if (!n.ok) return n;
+      const r = await this.supersede(o.decision.id, n.decision.id);
+      return r.ok ? { ok: true, added: 2 } : r;
+    },
+
     async check(issueKey) {
       const issue = await fetchIssue(issueKey);
       if (!issue) return { ok: false, errors: [`issue ${issueKey} not found or not visible to you`] };

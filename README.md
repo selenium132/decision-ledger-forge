@@ -12,7 +12,7 @@ In a regulated team, such as a medical device maker, a process change needs a re
 - **Decision Ledger page** in Jira: all decisions with All, Active, Superseded and Revoked filters.
 - **Confluence import**: reads the decision lists on a Confluence page. Items marked Decided are added with a link back to the page; undecided items are left out. Importing the same page again adds nothing.
 - **Change control**: a change is proposed with a reason, a risk class and a reference (clause, SOP or control id). It becomes effective only after approval by people other than the proposer: one approval for low and medium risk, two for high. Approval is a button in the Change control section of the Decision Ledger page; the approver is the signed-in Atlassian account, shown by display name. A change can name the decision it replaces (`replaces`); once the change is in force, that decision is marked superseded and links to the change.
-- **Audit trail**: each proposal, approval and replacement is appended to a trail in which every entry holds the hash of the previous one. The **Verify audit trail** button on the Decision Ledger page recomputes the chain and names the first entry that no longer matches.
+- **Audit trail**: each proposal, approval, replacement and agent preflight receipt is appended to a trail in which every entry holds the hash of the previous one. The **Verify audit trail** button on the Decision Ledger page recomputes the chain and names the first entry that no longer matches.
 - **Rovo agent and MCP**: the Decision Keeper agent (`rovo:agent`) with 8 actions (record, check, find, supersede, propose, impact check, audit report, preflight check). 7 of them are also `rovo:mcp` tools (supersede is agent-only). Neither can approve. In Rovo chat, writes show a confirmation screen first.
 
 Data stays in Forge storage. The app makes no external calls. It stores the reference text a team types and does not interpret any regulation. It is not a compliance product.
@@ -20,6 +20,8 @@ Data stays in Forge storage. The app makes no external calls. It stores the refe
 ## Testing it
 
 Rovo is needed for the agent and MCP parts. A Forge demo site (`forge site provision`) includes Rovo. Without Rovo, the Decisions panel and the Decision Ledger page cover recording, lookup, drift, change approval and Verify. Preflight checks are made by an agent, so creating a receipt needs Rovo or an MCP client; the panel only lists them.
+
+To see the drift check without typing anything, open **Apps > Decision Ledger** and press **Add sample decisions**. It adds two decisions, one superseded and one in force, and can be pressed again without adding duplicates. An issue that plans to keep the standard period then shows a drift warning.
 
 1. Install with the installation link on a Jira site. For the Confluence import, also allow it on Confluence on the same site.
 2. Open any Jira issue. Under the title, open the app actions button and pick **Decisions**. Use **Record a decision** (decision, reason, words it applies to). The panel then lists it on issues whose summary, description or labels contain those words.
@@ -39,7 +41,7 @@ Rovo is needed for the agent and MCP parts. A Forge demo site (`forge site provi
 
 ```
 npm install
-npm test                       # 85 unit tests, no network
+npm test                       # 86 unit tests, no network
 node scripts/tamper_demo.mjs   # builds a trail, edits a copy, verification names entry 2
 ```
 

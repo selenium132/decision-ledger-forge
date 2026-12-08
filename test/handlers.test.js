@@ -68,3 +68,14 @@ test('drift: the issue of the change that replaced the decision is not flagged a
   const h = makeHandlers(st, async () => ({ summary: 'Change housing sterilization cycle from 30 to 22 minutes', description: 'Seal retest passed', labels: [] }), { canReadPage: async () => true });
   assert.equal((await h.check('QAX-1')).drift.length, 0);
 });
+
+test('seedSample adds one replaced and one active decision, and only once', async () => {
+  const h = makeHandlers(memStore(), async (k) => ({ summary: 'Plan the standard hold for the sterilization cycle', description: '', labels: [] }));
+  assert.equal((await h.seedSample()).added, 2);
+  assert.equal((await h.seedSample()).added, 0);
+  const l = await h.list('all');
+  assert.equal(l.decisions.length, 2);
+  assert.equal(l.decisions.filter((d) => d.status === 'superseded').length, 1);
+  const c = await h.check('X-1');
+  assert.equal(c.drift.length, 1);
+});
