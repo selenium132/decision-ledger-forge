@@ -52,6 +52,20 @@ npm test                       # 88 unit tests, no network
 node scripts/tamper_demo.mjs   # builds a trail, edits a copy, verification names entry 2
 ```
 
+## Quality evidence
+
+Measured on 2026-12-11 with Node 22.23.5:
+
+- `npm test`: 88 of 88 unit tests pass, no network.
+- Static check of `manifest.yml` against the `@forge/manifest` 13.9.1 schema plus cross-references (handler exports, function/action/prompt references, scopes against the APIs used): 0 cross-reference errors, 0 unused functions or actions, 0 scope gaps. The schema reports 1 item (`rovo` under `app` is unknown to that older schema); deploys have passed with it. This check stands in for `forge lint`, which was last run on 2026-12-07 (no issues).
+- Not measured: third-party static analysis (for example Snyk or SonarCloud) and test coverage.
+
+## Updates
+
+- Open-issue scan on the list page and a Run preflight button on the issue panel, both usable without Rovo (88 tests, up from 86).
+- Panel: verdict card at the top, a one-line row of counts, before and after of a replaced decision, and no repeat of the same decisions in the list below.
+- README: the Atlassian MCP section moved to the top.
+
 ## How it is built
 
 One set of handlers serves the panel, the list page, the Rovo actions and the MCP tools (`src/handlers.js`, `src/regulated/handlers.js`). Approval rules and the hash chain (`src/regulated/audit.js`), matching (`src/core/ledger.js`) and the Confluence reader (`src/confluence/decisions.js`) are plain functions with unit tests. The hash uses canonical JSON with sorted keys because Forge storage does not keep key order.
