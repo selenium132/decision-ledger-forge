@@ -193,7 +193,7 @@ test('3f change-control list for the UI: proposer shown as you or another user, 
 });
 
 // ---- 4. source links: https on an Atlassian site only ---------------------------------------------
-const BAD = ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'http://x.atlassian.net/wiki', 'data:text/html,<b>x</b>', 'https://evilatlassian.net/x', 'https://x.atlassian.net.evil.com/x', 'https://user:pass@x.atlassian.net/x', 'https://atlassian.net@evil.com/', 'https://x.atlassian.net:8443/x'];
+const BAD = ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'http://x.atlassian.net/wiki', 'data:text/html,<b>x</b>', 'https://evilatlassian.net/x', 'https://x.atlassian.net.evil.com/x', 'https://user:pass\u0040x.atlassian.net/x', 'https://atlassian.net\u0040evil.com/', 'https://x.atlassian.net:8443/x'];
 test('4a bad source links are not stored and the record says why', () => {
   for (const u of BAD) {
     const r = normalizeDecision({ title: 'Refunds need finance approval', rationale: 'Audit', sourceUrl: u }, T);
@@ -300,11 +300,11 @@ test('3g a hidden instruction written in tag characters is gone from the agent t
 test('3g every character left by safeText is printable: only letters, marks, numbers, punctuation, symbols and spaces', () => {
   const all = [];
   for (const [, pts] of Object.entries(HIDDEN)) all.push(...pts);
-  const s = safeText('Refund 返金 ルール ' + all.map((p) => cp(p)).join('') + ' done');
+  const s = safeText('Refund \u8fd4\u91d1 \u30eb\u30fc\u30eb ' + all.map((p) => cp(p)).join('') + ' done');
   assert.match(s, /^[\p{L}\p{N}\p{P}\p{S}\p{Zs}]+$/u);
-  assert.equal(s, 'Refund 返金 ルール done');
+  assert.equal(s, 'Refund \u8fd4\u91d1 \u30eb\u30fc\u30eb done');
 });
 test('3g ordinary Japanese text, accents and emoji are not damaged', () => {
-  assert.equal(safeText('滅菌サイクルは30分以上 (でんしゃ) café naïve'), '滅菌サイクルは30分以上 (でんしゃ) café naïve');
+  assert.equal(safeText('\u6ec5\u83cc\u30b5\u30a4\u30af\u30eb\u306f30\u5206\u4ee5\u4e0a (\u3067\u3093\u3057\u3083) café naïve'), '\u6ec5\u83cc\u30b5\u30a4\u30af\u30eb\u306f30\u5206\u4ee5\u4e0a (\u3067\u3093\u3057\u3083) café naïve');
   assert.equal(safeText('ok \u{1F44D}'), 'ok \u{1F44D}');
 });
