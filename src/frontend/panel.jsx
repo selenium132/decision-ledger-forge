@@ -200,16 +200,19 @@ function Panel() {
 
   if (state.loading) return <Spinner label="Checking recorded decisions" />;
   const { res } = state;
+  // Decisions already shown in the verdict card (replaced rule and its successor) are not repeated in the list.
+  const shown = new Set((res.ok && res.drift ? res.drift : []).flatMap((x) => [x.decision.id, x.replacedBy && x.replacedBy.id]));
+  const others = res.ok ? res.hits.filter((h) => !shown.has(h.decision.id)) : [];
   return (
     <Stack space="space.300">
       <SummaryCard res={res} cc={state.cc} rc={state.rc} />
       {warnings.length ? <SectionMessage appearance="warning"><Text>Recorded. {warnings.join(' ')}</Text></SectionMessage> : null}
       {!res.ok ? (
         <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage>
-      ) : res.hits.length ? (
+      ) : others.length ? (
         <>
-          <Heading size="medium">{res.hits.length === 1 ? '1 recorded decision applies' : `${res.hits.length} recorded decisions apply`} to this issue</Heading>
-          {res.hits.map((h) => <DecisionRow key={h.decision.id} hit={h} />)}
+          <Heading size="small">{res.drift && res.drift.length ? 'Also applies' : (others.length === 1 ? '1 recorded decision applies' : `${others.length} recorded decisions apply`)}</Heading>
+          {others.map((h) => <DecisionRow key={h.decision.id} hit={h} />)}
         </>
       ) : null}
       <ChangeControl cc={state.cc} />
