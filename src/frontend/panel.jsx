@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, Form, FormSection, FormFooter, Heading, Inline, Label, Link, Lozenge,
+  xcss, Box, Button, Form, FormSection, FormFooter, Heading, Inline, Label, Link, Lozenge,
   SectionMessage, Spinner, Stack, Text, Textfield, TextArea, useForm,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -30,20 +30,6 @@ function DecisionRow({ hit }) {
         <SourceLink url={d.sourceUrl} />
       </Stack>
     </Box>
-  );
-}
-
-// Drift: the issue still matches a decision that was replaced, so it may be planned against the old rule.
-function Drift({ drift }) {
-  if (!drift || !drift.length) return null;
-  return (
-    <SectionMessage appearance="warning" title="This issue follows a replaced decision">
-      <Stack space="space.050">
-        {drift.map((x) => (
-          <Text key={x.decision.id}>"{x.decision.title}" was replaced{x.replacedBy ? ` by ${x.replacedBy.title} (${x.replacedBy.id})` : ''}. Check this issue against the current rule.</Text>
-        ))}
-      </Stack>
-    </SectionMessage>
   );
 }
 
@@ -148,6 +134,74 @@ function PreflightBox({ onDone }) {
   );
 }
 
+// Summary header (12/11 UI pass): one verdict first, four numbers next, then the before/after of a replaced rule.
+// Everything below it is detail. Tones use design tokens only.
+const card = (bg, border) => xcss({ backgroundColor: bg, borderColor: border, borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'border.radius', padding: 'space.200' });
+const TONE = {
+  danger: card('color.background.danger', 'color.border.danger'),
+  warning: card('color.background.warning', 'color.border.warning'),
+  success: card('color.background.success', 'color.border.success'),
+  neutral: card('color.background.neutral', 'color.border'),
+};
+const tile = xcss({ backgroundColor: 'elevation.surface.raised', borderColor: 'color.border', borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'border.radius', padding: 'space.100', minWidth: '96px' });
+const oldBox = xcss({ backgroundColor: 'color.background.danger', borderColor: 'color.border.danger', borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'border.radius', padding: 'space.150', flexGrow: 1 });
+const newBox = xcss({ backgroundColor: 'color.background.success', borderColor: 'color.border.success', borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'border.radius', padding: 'space.150', flexGrow: 1 });
+
+function summarize(res, cc, rc) {
+  const hits = res && res.ok ? res.hits : [];
+  const drift = res && res.ok && res.drift ? res.drift : [];
+  const pending = cc && cc.ok ? cc.pending.length : 0;
+  const receipts = rc && rc.ok ? rc.receipts : [];
+  const inForce = hits.filter((h) => h.decision.status === 'active').length;
+  return { hits, drift, pending, receipts, inForce };
+}
+
+function Metric({ value, label }) {
+  return (
+    <Box xcss={tile}>
+      <Stack space="space.025">
+        <Heading size="large">{value}</Heading>
+        <Text size="small">{label}</Text>
+      </Stack>
+    </Box>
+  );
+}
+
+function SummaryCard({ res, cc, rc }) {
+  if (!res || !res.ok) return null;
+  const { hits, drift, pending, receipts, inForce } = summarize(res, cc, rc);
+  let tone = 'neutral'; let title = 'No recorded decision applies'; let line = 'Nothing on this issue conflicts with the ledger.';
+  if (drift.length) { tone = 'danger'; title = 'Stop: this issue follows a replaced decision'; line = 'Check the plan against the current rule before work continues.'; }
+  else if (pending) { tone = 'warning'; title = 'A regulated change is waiting for approval'; line = 'The current rule may change once enough people approve.'; }
+  else if (hits.length) { tone = 'success'; title = 'Clear: every matching decision is in force'; line = 'No replaced decision and no change waiting.'; }
+  const last = receipts.length ? receipts[receipts.length - 1] : null;
+  return (
+    <Stack space="space.150">
+      <Box xcss={TONE[tone]}>
+        <Stack space="space.050">
+          <Heading size="medium">{title}</Heading>
+          <Text>{line}</Text>
+        </Stack>
+      </Box>
+      <Inline space="space.100" spread="space-between">
+        <Metric value={inForce} label="in force" />
+        <Metric value={drift.length} label="replaced, still followed" />
+        <Metric value={pending} label="awaiting approval" />
+        <Metric value={receipts.length} label={last ? `preflight receipts (last: ${last.verdict})` : 'preflight receipts'} />
+      </Inline>
+      {drift.map((x) => (
+        <Stack key={x.decision.id} space="space.050">
+          <Heading size="xsmall">Before and after</Heading>
+          <Inline space="space.100" alignBlock="stretch">
+            <Box xcss={oldBox}><Stack space="space.050"><Lozenge appearance="removed">replaced</Lozenge><Text weight="bold">{x.decision.title}</Text><Text size="small">{x.decision.id}</Text></Stack></Box>
+            <Box xcss={newBox}><Stack space="space.050"><Lozenge appearance="success">current</Lozenge><Text weight="bold">{x.replacedBy ? x.replacedBy.title : 'No successor recorded'}</Text><Text size="small">{x.replacedBy ? x.replacedBy.id : ''}</Text></Stack></Box>
+          </Inline>
+        </Stack>
+      ))}
+    </Stack>
+  );
+}
+
 function Panel() {
   const [state, setState] = useState({ loading: true });
   const [adding, setAdding] = useState(false);
@@ -165,19 +219,19 @@ function Panel() {
   if (state.loading) return <Spinner label="Checking recorded decisions" />;
   const { res } = state;
   return (
-    <Stack space="space.200">
+    <Stack space="space.300">
+      <SummaryCard res={res} cc={state.cc} rc={state.rc} />
       {warnings.length ? <SectionMessage appearance="warning"><Text>Recorded. {warnings.join(' ')}</Text></SectionMessage> : null}
       {!res.ok ? (
         <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage>
       ) : res.hits.length ? (
         <>
-          <Heading size="small">{res.hits.length === 1 ? '1 recorded decision applies' : `${res.hits.length} recorded decisions apply`} to this issue</Heading>
+          <Heading size="medium">{res.hits.length === 1 ? '1 recorded decision applies' : `${res.hits.length} recorded decisions apply`} to this issue</Heading>
           {res.hits.map((h) => <DecisionRow key={h.decision.id} hit={h} />)}
         </>
       ) : (
         <SectionMessage appearance="information"><Text>No recorded decision applies to this issue.</Text></SectionMessage>
       )}
-      <Drift drift={res.ok ? res.drift : null} />
       <ChangeControl cc={state.cc} />
       <Receipts rc={state.rc} />
       <PreflightBox onDone={async () => { try { const rc = await invoke('receipts'); setState((p) => ({ ...p, rc })); } catch { /* keep old list */ } }} />
