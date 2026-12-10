@@ -79,3 +79,23 @@ test('seedSample adds one replaced and one active decision, and only once', asyn
   const c = await h.check('X-1');
   assert.equal(c.drift.length, 1);
 });
+
+test('scanDrift lists only open issues that follow a replaced decision, with what replaced it', async () => {
+  const h = makeHandlers(memStore(), async () => null);
+  const open = [
+    { key: 'OPS-1', summary: 'Plan the standard hold for the sterilization cycle', description: '', labels: [] },
+    { key: 'OPS-2', summary: 'Update the onboarding checklist wording', description: '', labels: [] },
+    { key: 'OPS-3', summary: 'Short hold sterilization cycle trial', description: '', labels: [] },
+  ];
+  const search = async () => open;
+  // nothing replaced yet: nothing to find, and it says so
+  const none = await h.scanDrift(search);
+  assert.deepEqual([none.scanned, none.flagged.length, none.noReplaced], [3, 0, true]);
+  await h.seedSample();
+  const r = await h.scanDrift(search);
+  assert.equal(r.scanned, 3);
+  assert.deepEqual(r.flagged.map((f) => f.key), ['OPS-1']);
+  assert.match(r.flagged[0].drift[0].replacedBy.title, /short hold/);
+  // the same issues a user cannot read are never passed in; an empty search is a clean scan
+  assert.equal((await h.scanDrift(async () => [])).flagged.length, 0);
+});

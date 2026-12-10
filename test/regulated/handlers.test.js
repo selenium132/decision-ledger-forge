@@ -191,3 +191,11 @@ test('preflight review: receipts use the Jira key in their own namespace and are
   await h.preflight('cc-001', 'Reword it', 'raj'); // another person gets their own receipt
   assert.equal(st.rawState().trail.length, 2);
 });
+
+test('preflight from the panel: the receipt records via=panel and the panel list says so', async () => {
+  const { h } = mkFull();
+  const r = await h.preflight('QAX-9', 'Update the onboarding checklist wording', 'ana', 'panel');
+  assert.equal(r.verdict, 'clear');
+  assert.equal((await h.receipts('QAX-9')).receipts[0].via, 'panel');
+  assert.deepEqual((await h.verify()).trail, { ok: true, entries: 1 });
+});

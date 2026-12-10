@@ -26,9 +26,9 @@ Data stays in Forge storage and the app makes no external calls. It stores the r
 
 ## Testing it
 
-Without Rovo, the Decisions panel and the Decision Ledger page cover recording, lookup, drift, change approval and Verify. The agent and MCP parts need Rovo (a Forge demo site, `forge site provision`, includes it). Preflight receipts are created by an agent or MCP client; the panel only lists them.
+Without Rovo, the Decisions panel and the Decision Ledger page cover recording, lookup, drift, change approval and Verify. The agent and MCP parts need Rovo (a Forge demo site, `forge site provision`, includes it). The same preflight check also runs from the Decisions panel (**Run preflight**), so it can be tried with your own plan and your own decisions without Rovo; its receipt in the hash chain is marked as coming from the panel.
 
-Fastest check: open **Apps > Decision Ledger** and press **Add sample decisions**. It adds one superseded and one in force decision, and pressing it again adds nothing. An issue that plans to keep the standard period then shows a drift warning.
+Fastest check: open **Apps > Decision Ledger** and press **Add sample decisions**. It adds one superseded and one in force decision, and pressing it again adds nothing. An issue that plans to keep the standard period then shows a drift warning. On the same page, **Scan open issues** lists every open issue (the 50 most recently updated that you can read) that still follows a replaced decision, so stale work is found without opening each issue.
 
 1. Install with the installation link on a Jira site. For the Confluence import, also allow it on Confluence on the same site.
 2. Open any Jira issue. Under the title, open the app actions button and pick **Decisions**. Use **Record a decision** (decision, reason, words it applies to). The panel then lists it on issues whose summary, description or labels contain those words.
@@ -48,7 +48,7 @@ Fastest check: open **Apps > Decision Ledger** and press **Add sample decisions*
 
 ```
 npm install
-npm test                       # 86 unit tests, no network
+npm test                       # 88 unit tests, no network
 node scripts/tamper_demo.mjs   # builds a trail, edits a copy, verification names entry 2
 ```
 

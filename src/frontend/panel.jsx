@@ -56,7 +56,7 @@ function Receipts({ rc }) {
       {rc.receipts.map((x) => (
         <Inline key={x.seq} space="space.100" alignBlock="center">
           <Lozenge appearance={x.verdict === 'clear' ? 'success' : 'moved'}>{x.verdict}</Lozenge>
-          <Text size="small">{x.at.slice(0, 16).replace('T', ' ')} UTC · asked by {x.by} via the Rovo agent · receipt #{x.seq} ({x.hash})</Text>
+          <Text size="small">{x.at.slice(0, 16).replace('T', ' ')} UTC · asked by {x.by} via {x.via === 'panel' ? 'this panel' : 'the Rovo agent'} · receipt #{x.seq} ({x.hash})</Text>
         </Inline>
       ))}
     </Stack>
@@ -116,6 +116,38 @@ function RecordForm({ onDone }) {
   );
 }
 
+// Preflight from the panel (12/11): the same check an agent runs before acting, for a person without Rovo.
+// The plan is typed here; the verdict and the receipt in the hash chain are the same as the agent's.
+function PreflightBox({ onDone }) {
+  const [plan, setPlan] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const run = async () => {
+    setBusy(true);
+    try { const r = await invoke('preflight', { plan }); setRes(r); if (r.ok) onDone(); }
+    catch (e) { setRes({ ok: false, errors: [String(e.message || e)] }); }
+    setBusy(false);
+  };
+  const label = { replaced: 'replaced decision', pending: 'change waiting for approval', change: 'regulated change', active: 'in force' };
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Check a plan before acting (preflight)</Heading>
+      <Label labelFor="pf-plan">What are you about to do on this issue?</Label>
+      <Textfield id="pf-plan" value={plan} onChange={(e) => setPlan(e.target.value)} />
+      <Inline><Button isDisabled={busy || plan.trim().length < 5} onClick={run}>{busy ? 'Checking' : 'Run preflight'}</Button></Inline>
+      {res && !res.ok ? <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage> : null}
+      {res && res.ok ? (
+        <SectionMessage appearance={res.verdict === 'clear' ? 'success' : 'warning'} title={res.verdict === 'clear' ? 'Clear' : 'Ask a person first'}>
+          <Stack space="space.050">
+            {res.reasons.map((x) => <Text key={`${x.kind}-${x.id}`}>{label[x.kind] || x.kind}: {x.title} ({x.id}){x.by ? `, replaced by ${x.by.title}` : ''}</Text>)}
+            <Text size="small">Receipt #{res.receipt.seq} ({res.receipt.hash}){res.reused ? ' (same as your last check on this issue)' : ''}</Text>
+          </Stack>
+        </SectionMessage>
+      ) : null}
+    </Stack>
+  );
+}
+
 function Panel() {
   const [state, setState] = useState({ loading: true });
   const [adding, setAdding] = useState(false);
@@ -148,6 +180,7 @@ function Panel() {
       <Drift drift={res.ok ? res.drift : null} />
       <ChangeControl cc={state.cc} />
       <Receipts rc={state.rc} />
+      <PreflightBox onDone={async () => { try { const rc = await invoke('receipts'); setState((p) => ({ ...p, rc })); } catch { /* keep old list */ } }} />
       {adding
         ? <RecordForm onDone={(w) => { setWarnings(w); setAdding(false); load(); }} />
         : <Button onClick={() => setAdding(true)}>Record a decision</Button>}

@@ -22,6 +22,15 @@ async function fetchIssue(issueKey) {
   };
 }
 
+// Open issues the caller can read, newest change first (read as the user). Used by the drift scan on the Jira page.
+async function searchOpenIssues(limit) {
+  const jql = 'statusCategory != Done ORDER BY updated DESC'; // route`` encodes interpolated values
+  const res = await asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,description,labels&maxResults=${Math.min(Number(limit) || 50, 100)}`);
+  if (!res.ok) return [];
+  const j = await res.json();
+  return (j.issues || []).map((i) => ({ key: i.key, summary: i.fields.summary, description: adfToText(i.fields.description), labels: i.fields.labels || [] }));
+}
+
 function adfToText(node) {
   if (!node) return '';
   if (typeof node === 'string') return node;
@@ -100,6 +109,8 @@ export const ui = makeResolver({
   importPage: ({ payload }) => cf.importPage(payload?.page),
   record: ({ payload }) => h.record(payload),
   seed: () => h.seedSample(),
+  scan: () => h.scanDrift(searchOpenIssues),
+  preflight: ({ payload, context }) => rg.preflight(context.extension.issue.key, payload?.plan, context.accountId, 'panel'),
   find: ({ payload }) => h.find(payload.query, payload.includeHistory),
   supersede: ({ payload }) => h.supersede(payload.oldId, payload.newId),
   propose: ({ payload, context }) => rg.propose(payload, context.accountId),

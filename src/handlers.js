@@ -26,6 +26,28 @@ export async function visibleTo(decisions, canReadPage) {
 
 export function makeHandlers(store, fetchIssue, { canReadPage } = {}) {
   const loadVisible = async () => visibleTo(await store.loadAll(), canReadPage);
+
+  // Hits and drift for one issue against the decisions the caller can see.
+  async function analyse(all, issue) {
+    const text = `${issue.summary}\n${issue.description || ''}`;
+    const hits = findRelevant(all, text, issue.labels || []);
+    // Drift (12/7): the issue still matches a decision that has been replaced. Reported with what replaced it,
+    // so work planned against the old rule is caught. Only decisions the caller can see are considered.
+    const replaced = all.filter((d) => d.status === 'superseded').map((d) => ({ ...d, status: 'active' }));
+    const state = store.loadState ? await store.loadState().catch(() => null) : null;
+    const byId = new Map([...all, ...((state && state.decisions) || [])].map((d) => [d.id, d]));
+    const drift = findRelevant(replaced, text, issue.labels || [], { relative: 0 }).filter((hit) => {
+      // The issue of the change that did the replacing (e.g. QAX-1) describes the old and the new rule alike.
+      // If it relates to the replacing decision at least as closely as to the old one, it is not drift.
+      const by = byId.get(hit.decision.supersededBy);
+      return !(by && relatedness(by, text, issue.labels || []).score >= hit.score);
+    }).map((hit) => {
+      const by = byId.get(hit.decision.supersededBy);
+      return { decision: { ...hit.decision, status: 'superseded' }, matched: hit.matched,
+        replacedBy: by ? { id: by.id, title: by.title, status: by.status } : null };
+    });
+    return { hits, drift };
+  }
   return {
     async record(input) {
       return mutateVersioned(store.loadAllVersioned, store.saveAllIfUnchanged, (all) => {
@@ -55,24 +77,22 @@ export function makeHandlers(store, fetchIssue, { canReadPage } = {}) {
       const issue = await fetchIssue(issueKey);
       if (!issue) return { ok: false, errors: [`issue ${issueKey} not found or not visible to you`] };
       const all = await loadVisible();
-      const text = `${issue.summary}\n${issue.description || ''}`;
-      const hits = findRelevant(all, text, issue.labels || []);
-      // Drift (12/7): the issue still matches a decision that has been replaced. Reported with what replaced it,
-      // so work planned against the old rule is caught. Only decisions the caller can see are considered.
-      const replaced = all.filter((d) => d.status === 'superseded').map((d) => ({ ...d, status: 'active' }));
-      const state = store.loadState ? await store.loadState().catch(() => null) : null;
-      const byId = new Map([...all, ...((state && state.decisions) || [])].map((d) => [d.id, d]));
-      const drift = findRelevant(replaced, text, issue.labels || [], { relative: 0 }).filter((hit) => {
-        // The issue of the change that did the replacing (e.g. QAX-1) describes the old and the new rule alike.
-        // If it relates to the replacing decision at least as closely as to the old one, it is not drift.
-        const by = byId.get(hit.decision.supersededBy);
-        return !(by && relatedness(by, text, issue.labels || []).score >= hit.score);
-      }).map((hit) => {
-        const by = byId.get(hit.decision.supersededBy);
-        return { decision: { ...hit.decision, status: 'superseded' }, matched: hit.matched,
-          replacedBy: by ? { id: by.id, title: by.title, status: by.status } : null };
-      });
-      return { ok: true, issue: { key: issueKey, summary: issue.summary }, hits, drift };
+      return { ok: true, issue: { key: issueKey, summary: issue.summary }, ...(await analyse(all, issue)) };
+    },
+
+    // Project-wide drift scan (12/11): every open issue the caller can read, checked the same way the panel checks
+    // one issue. Lists the issues that still follow a replaced decision, so stale work is found without opening
+    // each issue. `searchIssues` returns up to `limit` open issues as { key, summary, description, labels }.
+    async scanDrift(searchIssues, limit = 50) {
+      const issues = (await searchIssues(limit)) || [];
+      const all = await loadVisible();
+      if (!all.some((d) => d.status === 'superseded')) return { ok: true, scanned: issues.length, flagged: [], noReplaced: true };
+      const flagged = [];
+      for (const issue of issues) {
+        const { drift } = await analyse(all, issue);
+        if (drift.length) flagged.push({ key: issue.key, summary: issue.summary, drift: drift.map((x) => ({ id: x.decision.id, title: x.decision.title, replacedBy: x.replacedBy })) });
+      }
+      return { ok: true, scanned: issues.length, flagged, noReplaced: false };
     },
 
     async find(query, includeInactive = false) {

@@ -153,6 +153,36 @@ function ImportBox({ onDone }) {
   );
 }
 
+function ScanBox() {
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState(null);
+  const run = async () => {
+    setBusy(true);
+    try { setRes(await invoke('scan')); }
+    catch (e) { setRes({ ok: false, errors: [String(e.message || e)] }); }
+    setBusy(false);
+  };
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Scan open issues for drift</Heading>
+      <Text size="small">Checks the 50 most recently updated open issues you can read and lists the ones that still follow a decision that was replaced. Nothing is changed.</Text>
+      <Inline><Button isDisabled={busy} onClick={run}>{busy ? 'Scanning' : 'Scan open issues'}</Button></Inline>
+      {res && !res.ok ? <SectionMessage appearance="error"><Text>{res.errors.join('; ')}</Text></SectionMessage> : null}
+      {res && res.ok && res.noReplaced ? <SectionMessage appearance="information"><Text>Scanned {res.scanned} open issues. No decision has been replaced yet, so there is no drift to find.</Text></SectionMessage> : null}
+      {res && res.ok && !res.noReplaced && !res.flagged.length ? <SectionMessage appearance="success"><Text>Scanned {res.scanned} open issues. None follows a replaced decision.</Text></SectionMessage> : null}
+      {res && res.ok && res.flagged.length ? (
+        <SectionMessage appearance="warning" title={`${res.flagged.length} of ${res.scanned} open issues follow a replaced decision`}>
+          <Stack space="space.050">
+            {res.flagged.map((f) => (
+              <Text key={f.key}>{f.key}: {f.summary} (replaced: {f.drift.map((x) => `${x.title}${x.replacedBy ? `, now ${x.replacedBy.title}` : ''}`).join('; ')})</Text>
+            ))}
+          </Stack>
+        </SectionMessage>
+      ) : null}
+    </Stack>
+  );
+}
+
 function SeedBox({ onDone }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
@@ -200,6 +230,7 @@ function LedgerPage() {
       {res && res.ok ? res.decisions.map((d) => <Row key={d.id} d={d} />) : null}
       <ChangeControl />
       <ImportBox onDone={() => load(status)} />
+      <ScanBox />
       <SeedBox onDone={() => load(status)} />
     </Stack>
   );
