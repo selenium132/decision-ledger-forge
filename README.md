@@ -4,6 +4,8 @@ A Forge app that keeps a team's recorded decisions and approved changes next to 
 
 A process change in a regulated team, such as a medical device maker, needs a recorded reason, a reference to the rule behind it, and sign-off from someone other than the author. That record usually sits in a spreadsheet or Confluence page nobody opens while working a Jira issue. Decision Ledger shows it on the issue.
 
+**Two-minute try, no Rovo needed:** install the app on a Jira site, open **Apps > Decision Ledger**, press **Add sample decisions**, then open any issue and its **Decisions** panel. An issue that plans to keep the old sterilization period shows a drift warning naming the decision that replaced it. Full steps are under Testing it.
+
 ## Atlassian MCP bonus
 
 - Module `rovo:mcp` (key `decision-ledger-mcp`, in `manifest.yml`) exposes 7 tools: check-issue-against-decisions, record-decision, find-decisions, propose-change, impact-check, audit-report, preflight-check.
