@@ -6,6 +6,13 @@ A process change in a regulated team, such as a medical device maker, needs a re
 
 **Two-minute try, no Rovo needed:** install the app on a Jira site, open **Apps > Decision Ledger**, press **Add sample decisions**, then open any issue and its **Decisions** panel. An issue whose text mentions the sterilization cycle and the standard hold shows a drift warning naming the decision that replaced it. Full steps are under Testing it.
 
+## Who gains, and by how much (measured on the bundled demo and tests)
+
+- **A team lead before a release**: one click on **Scan open issues** checks the 50 most recently updated open issues for work that still follows a replaced decision. Without it that is 50 issue pages to open and compare by hand.
+- **A reviewer or auditor**: a change with a high risk class leaves 4 chained entries (propose, 2 approvals, effective) in the demo trail. Editing one approver name in a copy makes **Verify audit trail** stop at entry 2 (`node scripts/tamper_demo.mjs`), so a silent edit is located instead of only suspected.
+- **A Rovo agent owner**: every preflight check, 1 per planned action, writes 1 receipt (who, issue, verdict, decisions) that the issue panel lists. The check also runs from the panel without Rovo (88 unit tests cover it).
+- **Not measured**: time saved in a real team and real usage. The app has not been run with an outside team.
+
 ## Atlassian MCP bonus
 
 - Module `rovo:mcp` (key `decision-ledger-mcp`, in `manifest.yml`) exposes 7 tools: check-issue-against-decisions, record-decision, find-decisions, propose-change, impact-check, audit-report, preflight-check.
